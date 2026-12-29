@@ -25,7 +25,7 @@ service cloud.firestore {
 
       allow create: if active()
         && request.resource.data.keys().hasOnly([
-             'title', 'description', 'category', 'location', 'locationDetail', 'priority',
+             'title', 'description', 'category', 'location', 'room', 'locationDetail', 'priority',
              'status', 'photos', 'reportedBy', 'reportedByName', 'assignedTo',
              'assignedToName', 'dueDate', 'createdAt', 'updatedAt', 'completedAt'])
         && request.resource.data.reportedBy == request.auth.uid
@@ -41,6 +41,8 @@ service cloud.firestore {
         && request.resource.data.title.size() <= 120
         && request.resource.data.description is string
         && request.resource.data.description.size() <= 4000
+        && request.resource.data.room is string
+        && request.resource.data.room.size() <= 60
         && request.resource.data.photos is list
         && request.resource.data.photos.size() <= 6;
 

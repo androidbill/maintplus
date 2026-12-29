@@ -3,7 +3,7 @@ import { PriorityBadge, StatusBadge } from '../components/ui'
 import { useSession } from '../lib/auth'
 import { useConfig, useIssues } from '../lib/data'
 import { discard, flush, type Draft } from '../lib/outbox'
-import { downloadCsv, formatDate, isOverdue } from '../lib/util'
+import { downloadCsv, formatDate, isOverdue, place } from '../lib/util'
 import { isClosed, PRIORITIES, STATUSES, type Issue } from '../types'
 
 const rank = { urgent: 0, high: 1, normal: 2, low: 3 }
@@ -45,7 +45,7 @@ export function Issues({ drafts }: { drafts: Draft[] }) {
     .filter((i) => !get('category') || i.category === get('category'))
     .filter((i) =>
       !search ||
-      [i.title, i.description, i.locationDetail, i.location, i.category, i.reportedByName, i.assignedToName]
+      [i.title, i.description, i.room, i.locationDetail, i.location, i.category, i.reportedByName, i.assignedToName]
         .join(' ').toLowerCase().includes(search),
     )
   if (view !== 'closed' && view !== 'all') shown.sort((a, b) => rank[a.priority] - rank[b.priority])
@@ -114,7 +114,7 @@ export function Issues({ drafts }: { drafts: Draft[] }) {
                 : <div className="no-photo">🛠</div>}
               <div>
                 <strong>{issue.title}</strong>
-                <div className="muted">{issue.location}{issue.locationDetail && ` · ${issue.locationDetail}`}</div>
+                <div className="muted">{place(issue)}</div>
                 <div className="badges">
                   <StatusBadge status={issue.status} />
                   <PriorityBadge priority={issue.priority} />

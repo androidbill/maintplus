@@ -27,7 +27,7 @@ allowance that a single building is unlikely to exceed, but it does need a payme
 
 ## Everyday use
 
-**Staff:** sign in → **Report** → photo, description, location, category, urgency.
+**Staff:** sign in → **Report** → photo, description, location, room number or name, category, urgency.
 If there is no signal the report is saved on the phone and sent later (keep the app open
 or reopen it once you're back online).
 

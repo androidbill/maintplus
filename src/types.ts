@@ -22,6 +22,7 @@ export interface Issue {
   description: string
   category: string
   location: string
+  room: string
   locationDetail: string
   priority: Priority
   status: Status

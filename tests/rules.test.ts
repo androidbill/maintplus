@@ -24,7 +24,7 @@ beforeAll(async () => {
 afterAll(async () => env.cleanup())
 
 const report = (uid: string, extra = {}) => ({
-  title: 'Leak', description: 'Leaking tap', category: 'Plumbing', location: 'Restroom', locationDetail: '',
+  title: 'Leak', description: 'Leaking tap', category: 'Plumbing', location: 'Restroom', room: '204', locationDetail: '',
   priority: 'normal', status: 'open', photos: [], reportedBy: uid, reportedByName: uid, assignedTo: null,
   assignedToName: null, dueDate: null, createdAt: serverTimestamp(), updatedAt: serverTimestamp(),
   completedAt: null, ...extra,

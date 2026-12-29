@@ -14,6 +14,7 @@ export function Report() {
   const [photos, setPhotos] = useState<Blob[]>([])
   const [description, setDescription] = useState('')
   const [location, setLocation] = useState('')
+  const [room, setRoom] = useState('')
   const [locationDetail, setLocationDetail] = useState('')
   const [category, setCategory] = useState('')
   const [priority, setPriority] = useState<Priority>('normal')
@@ -35,6 +36,7 @@ export function Report() {
         description: text,
         category,
         location,
+        room: room.trim(),
         locationDetail: locationDetail.trim(),
         priority,
         photos,
@@ -63,8 +65,12 @@ export function Report() {
         </select>
       </label>
       <label>
+        Room number or name (optional)
+        <input maxLength={60} value={room} onChange={(e) => setRoom(e.target.value)} placeholder="e.g. 204 or Conference Room B" />
+      </label>
+      <label>
         Where exactly? (optional)
-        <input maxLength={120} value={locationDetail} onChange={(e) => setLocationDetail(e.target.value)} placeholder="e.g. 2nd floor, next to room 204" />
+        <input maxLength={120} value={locationDetail} onChange={(e) => setLocationDetail(e.target.value)} placeholder="e.g. 2nd floor, left of the window" />
       </label>
       <label>
         Category

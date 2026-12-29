@@ -4,7 +4,7 @@ import { PhotoPicker, PriorityBadge, StatusBadge } from '../components/ui'
 import { useSession } from '../lib/auth'
 import { addComment, changeIssue, statusSummary, useConfig, useIssue, type IssueChanges } from '../lib/data'
 import { useStaff } from '../lib/staff'
-import { errorMessage, formatDate, isOverdue } from '../lib/util'
+import { errorMessage, formatDate, isOverdue, place } from '../lib/util'
 import { PRIORITIES, STATUSES, type Issue, type Photo, type Priority, type Status } from '../types'
 
 const Gallery = ({ photos }: { photos: Photo[] }) => (
@@ -152,7 +152,7 @@ export function IssueDetail() {
         <p className="pre">{issue.description}</p>
         <Gallery photos={issue.photos} />
         <dl>
-          <dt>Location</dt><dd>{issue.location}{issue.locationDetail && ` · ${issue.locationDetail}`}</dd>
+          <dt>Location</dt><dd>{place(issue)}</dd>
           <dt>Category</dt><dd>{issue.category}</dd>
           <dt>Reported</dt><dd>{issue.reportedByName}, {formatDate(issue.createdAt)}</dd>
           <dt>Assigned to</dt><dd>{issue.assignedToName ?? 'Nobody yet'}</dd>

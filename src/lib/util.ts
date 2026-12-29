@@ -9,6 +9,10 @@ export const today = () => new Date().toLocaleDateString('en-CA') // YYYY-MM-DD,
 export const isOverdue = (issue: Issue) =>
   Boolean(issue.dueDate) && !isClosed(issue.status) && issue.dueDate! < today()
 
+/** "Office · Room 204 · by the window" */
+export const place = (i: Issue) =>
+  [i.location, i.room && (/^\d/.test(i.room) ? `Room ${i.room}` : i.room), i.locationDetail].filter(Boolean).join(' · ')
+
 export const errorMessage = (error: unknown) => {
   const code = (error as { code?: string }).code ?? ''
   if (['auth/invalid-credential', 'auth/wrong-password', 'auth/user-not-found', 'auth/invalid-email'].includes(code)) {
@@ -35,9 +39,9 @@ export async function shrinkPhoto(file: File, max = 1600): Promise<Blob> {
 }
 
 export function downloadCsv(issues: Issue[]) {
-  const header = ['Reported', 'Title', 'Description', 'Category', 'Location', 'Where exactly', 'Priority', 'Status', 'Reported by', 'Assigned to', 'Due', 'Completed', 'Photos']
+  const header = ['Reported', 'Title', 'Description', 'Category', 'Location', 'Room', 'Where exactly', 'Priority', 'Status', 'Reported by', 'Assigned to', 'Due', 'Completed', 'Photos']
   const rows = issues.map((i) => [
-    formatDate(i.createdAt), i.title, i.description, i.category, i.location, i.locationDetail,
+    formatDate(i.createdAt), i.title, i.description, i.category, i.location, i.room ?? '', i.locationDetail,
     PRIORITIES[i.priority], STATUSES[i.status], i.reportedByName, i.assignedToName ?? '',
     i.dueDate ?? '', formatDate(i.completedAt), String(i.photos.length),
   ])

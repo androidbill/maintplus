@@ -15,6 +15,7 @@ export interface Draft {
   description: string
   category: string
   location: string
+  room: string
   locationDetail: string
   priority: Priority
   photos: Blob[]
@@ -58,6 +59,7 @@ async function send(draft: Draft) {
     description: draft.description,
     category: draft.category,
     location: draft.location,
+    room: draft.room,
     locationDetail: draft.locationDetail,
     priority: draft.priority,
     status: 'open',
