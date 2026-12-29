@@ -1,0 +1,80 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    function me() {
+      return get(/databases/$(database)/documents/users/$(request.auth.uid)).data;
+    }
+    function active() { return request.auth != null && me().active == true; }
+    function admin() { return active() && me().role == 'admin'; }
+
+    // Accounts are written only by Cloud Functions.
+    match /users/{uid} {
+      allow get: if request.auth != null && request.auth.uid == uid;
+      allow read: if admin();
+      allow write: if false;
+    }
+
+    match /config/{doc} {
+      allow read: if active();
+      allow write: if admin();
+    }
+
+    match /issues/{issueId} {
+      allow read: if active();
+
+      allow create: if active()
+        && request.resource.data.keys().hasOnly([
+             'title', 'description', 'category', 'location', 'locationDetail', 'priority',
+             'status', 'photos', 'reportedBy', 'reportedByName', 'assignedTo',
+             'assignedToName', 'dueDate', 'createdAt', 'updatedAt', 'completedAt'])
+        && request.resource.data.reportedBy == request.auth.uid
+        && request.resource.data.reportedByName == me().name
+        && request.resource.data.status == 'open'
+        && request.resource.data.assignedTo == null
+        && request.resource.data.dueDate == null
+        && request.resource.data.completedAt == null
+        && request.resource.data.createdAt == request.time
+        && request.resource.data.priority in ['low', 'normal', 'high', 'urgent']
+        && request.resource.data.title is string
+        && request.resource.data.title.size() > 0
+        && request.resource.data.title.size() <= 120
+        && request.resource.data.description is string
+        && request.resource.data.description.size() <= 4000
+        && request.resource.data.photos is list
+        && request.resource.data.photos.size() <= 6;
+
+      // Admins manage everything except who reported it and when.
+      allow update: if admin()
+        && !request.resource.data.diff(resource.data).affectedKeys()
+             .hasAny(['reportedBy', 'reportedByName', 'createdAt']);
+
+      // A staff member assigned to the issue can move its status.
+      allow update: if active()
+        && resource.data.assignedTo == request.auth.uid
+        && request.resource.data.diff(resource.data).affectedKeys()
+             .hasOnly(['status', 'updatedAt', 'completedAt'])
+        && request.resource.data.status in ['open', 'in_progress', 'on_hold', 'done'];
+
+      allow delete: if false;
+
+      // Append-only history.
+      match /activity/{entryId} {
+        allow read: if active();
+        allow create: if active()
+          && request.resource.data.keys().hasOnly(['type', 'text', 'photos', 'by', 'byName', 'at'])
+          && request.resource.data.by == request.auth.uid
+          && request.resource.data.byName == me().name
+          && request.resource.data.at == request.time
+          && request.resource.data.text is string
+          && request.resource.data.text.size() <= 4000
+          && request.resource.data.photos is list
+          && request.resource.data.photos.size() <= 6
+          && (request.resource.data.type in ['created', 'comment']
+              || (request.resource.data.type == 'change'
+                  && (admin() || getAfter(/databases/$(database)/documents/issues/$(issueId))
+                        .data.assignedTo == request.auth.uid)));
+      }
+    }
+  }
+}

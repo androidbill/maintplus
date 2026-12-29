@@ -1,0 +1,7 @@
+node_modules/
+dist/
+*.log
+.firebase/
+functions/.env*
+.claude/
+*serviceAccount*.json

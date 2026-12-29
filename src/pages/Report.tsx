@@ -1,0 +1,91 @@
+import { useState, type FormEvent } from 'react'
+import { useNavigate } from 'react-router-dom'
+import { PhotoPicker } from '../components/ui'
+import { useSession } from '../lib/auth'
+import { useConfig } from '../lib/data'
+import { newIssueId, queueReport } from '../lib/outbox'
+import { errorMessage } from '../lib/util'
+import { PRIORITIES, type Priority } from '../types'
+
+export function Report() {
+  const me = useSession().profile!
+  const config = useConfig()
+  const navigate = useNavigate()
+  const [photos, setPhotos] = useState<Blob[]>([])
+  const [description, setDescription] = useState('')
+  const [location, setLocation] = useState('')
+  const [locationDetail, setLocationDetail] = useState('')
+  const [category, setCategory] = useState('')
+  const [priority, setPriority] = useState<Priority>('normal')
+  const [error, setError] = useState('')
+  const [busy, setBusy] = useState(false)
+
+  async function submit(event: FormEvent) {
+    event.preventDefault()
+    const text = description.trim()
+    if (!text) return setError('Describe the problem.')
+    setBusy(true)
+    try {
+      const firstLine = text.split('\n')[0]
+      await queueReport({
+        id: newIssueId(),
+        uid: me.uid,
+        byName: me.name,
+        title: firstLine.length > 80 ? `${firstLine.slice(0, 79)}…` : firstLine,
+        description: text,
+        category,
+        location,
+        locationDetail: locationDetail.trim(),
+        priority,
+        photos,
+        savedAt: Date.now(),
+      })
+      navigate('/', { state: { saved: true } })
+    } catch (e) {
+      setError(errorMessage(e))
+      setBusy(false)
+    }
+  }
+
+  return (
+    <form className="card" onSubmit={submit}>
+      <h2>Report a problem</h2>
+      <PhotoPicker photos={photos} onChange={setPhotos} />
+      <label>
+        What's wrong?
+        <textarea rows={4} maxLength={4000} required value={description} onChange={(e) => setDescription(e.target.value)} placeholder="e.g. Cracked floor tile by the door, trip hazard" />
+      </label>
+      <label>
+        Location
+        <select required value={location} onChange={(e) => setLocation(e.target.value)}>
+          <option value="" disabled>Choose…</option>
+          {config.locations.map((l) => <option key={l}>{l}</option>)}
+        </select>
+      </label>
+      <label>
+        Where exactly? (optional)
+        <input maxLength={120} value={locationDetail} onChange={(e) => setLocationDetail(e.target.value)} placeholder="e.g. 2nd floor, next to room 204" />
+      </label>
+      <label>
+        Category
+        <select required value={category} onChange={(e) => setCategory(e.target.value)}>
+          <option value="" disabled>Choose…</option>
+          {config.categories.map((c) => <option key={c}>{c}</option>)}
+        </select>
+      </label>
+      <fieldset>
+        <legend>How urgent?</legend>
+        <div className="segmented">
+          {(Object.keys(PRIORITIES) as Priority[]).map((p) => (
+            <button type="button" key={p} className={p === priority ? `selected priority-${p}` : ''} aria-pressed={p === priority} onClick={() => setPriority(p)}>
+              {PRIORITIES[p]}
+            </button>
+          ))}
+        </div>
+        {priority === 'urgent' && <p className="error">If someone could get hurt right now, also call an admin directly.</p>}
+      </fieldset>
+      {error && <p className="error">{error}</p>}
+      <button disabled={busy}>{busy ? 'Saving…' : 'Submit report'}</button>
+    </form>
+  )
+}

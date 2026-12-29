@@ -1,0 +1,134 @@
+import { Link, useLocation, useSearchParams } from 'react-router-dom'
+import { PriorityBadge, StatusBadge } from '../components/ui'
+import { useSession } from '../lib/auth'
+import { useConfig, useIssues } from '../lib/data'
+import { discard, flush, type Draft } from '../lib/outbox'
+import { downloadCsv, formatDate, isOverdue } from '../lib/util'
+import { isClosed, PRIORITIES, STATUSES, type Issue } from '../types'
+
+const rank = { urgent: 0, high: 1, normal: 2, low: 3 }
+
+const views: Record<string, { label: string; test: (i: Issue, uid: string) => boolean }> = {
+  active: { label: 'To do', test: (i) => !isClosed(i.status) },
+  urgent: { label: 'Urgent / high', test: (i) => !isClosed(i.status) && rank[i.priority] < 2 },
+  unassigned: { label: 'Unassigned', test: (i) => !isClosed(i.status) && !i.assignedTo },
+  overdue: { label: 'Overdue', test: isOverdue },
+  assigned: { label: 'Assigned to me', test: (i, uid) => !isClosed(i.status) && i.assignedTo === uid },
+  mine: { label: 'My reports', test: (i, uid) => i.reportedBy === uid },
+  closed: { label: 'Closed', test: (i) => isClosed(i.status) },
+  all: { label: 'Everything', test: () => true },
+}
+
+export function Issues({ drafts }: { drafts: Draft[] }) {
+  const me = useSession().profile!
+  const admin = me.role === 'admin'
+  const config = useConfig()
+  const { issues, loading, error } = useIssues()
+  const saved = (useLocation().state as { saved?: boolean } | null)?.saved
+  // Filters live in the URL so Back returns to the same list.
+  const [params, setParams] = useSearchParams()
+  const get = (key: string) => params.get(key) ?? ''
+  const set = (key: string, value: string) => {
+    const next = new URLSearchParams(params)
+    if (value) next.set(key, value)
+    else next.delete(key)
+    setParams(next, { replace: true })
+  }
+
+  const view = views[get('view')] ? get('view') : 'active'
+  const search = get('q').toLowerCase()
+  const shown = issues
+    .filter((i) => views[view].test(i, me.uid))
+    .filter((i) => !get('status') || i.status === get('status'))
+    .filter((i) => !get('priority') || i.priority === get('priority'))
+    .filter((i) => !get('location') || i.location === get('location'))
+    .filter((i) => !get('category') || i.category === get('category'))
+    .filter((i) =>
+      !search ||
+      [i.title, i.description, i.locationDetail, i.location, i.category, i.reportedByName, i.assignedToName]
+        .join(' ').toLowerCase().includes(search),
+    )
+  if (view !== 'closed' && view !== 'all') shown.sort((a, b) => rank[a.priority] - rank[b.priority])
+
+  const tiles = admin ? ['active', 'urgent', 'unassigned', 'overdue'] : ['active', 'assigned', 'mine']
+  const filter = (key: string, label: string, options: [string, string][]) => (
+    <select aria-label={label} value={get(key)} onChange={(e) => set(key, e.target.value)}>
+      <option value="">{label}</option>
+      {options.map(([value, text]) => <option key={value} value={value}>{text}</option>)}
+    </select>
+  )
+
+  return (
+    <>
+      {saved && drafts.length === 0 && <p className="notice">✓ Report submitted. Thank you!</p>}
+      {drafts.length > 0 && (
+        <section className="card outbox">
+          <strong>{drafts.length} report{drafts.length > 1 ? 's' : ''} waiting to upload</strong>
+          <p className="muted">Saved on this device. They send automatically when you're online.</p>
+          {drafts.map((d) => (
+            <div key={d.id} className="row between">
+              <span>{d.title}{d.error && <small className="error"> — {d.error}</small>}</span>
+              <button className="link" onClick={() => confirm('Delete this unsent report?') && discard(d.id)}>Delete</button>
+            </div>
+          ))}
+          <button className="secondary" onClick={() => flush()}>Try now</button>
+        </section>
+      )}
+
+      <div className="tiles">
+        {tiles.map((key) => (
+          <button key={key} className={`tile ${view === key ? 'selected' : ''}`} onClick={() => set('view', key)}>
+            <b>{issues.filter((i) => views[key].test(i, me.uid)).length}</b>
+            <span>{views[key].label}</span>
+          </button>
+        ))}
+      </div>
+
+      <div className="filters">
+        <input type="search" aria-label="Search" placeholder="Search…" value={get('q')} onChange={(e) => set('q', e.target.value)} />
+        <select aria-label="View" value={view} onChange={(e) => set('view', e.target.value)}>
+          {Object.entries(views).map(([key, v]) => <option key={key} value={key}>{v.label}</option>)}
+        </select>
+        {filter('status', 'Any status', Object.entries(STATUSES))}
+        {filter('priority', 'Any priority', Object.entries(PRIORITIES))}
+        {filter('location', 'Any location', config.locations.map((l) => [l, l]))}
+        {filter('category', 'Any category', config.categories.map((c) => [c, c]))}
+      </div>
+
+      {admin && (
+        <div className="row no-print">
+          <button className="secondary" onClick={() => downloadCsv(shown)} disabled={!shown.length}>Export CSV</button>
+          <button className="secondary" onClick={() => window.print()} disabled={!shown.length}>Print</button>
+        </div>
+      )}
+
+      {error && <p className="error">{error}</p>}
+      {loading && <p className="muted">Loading…</p>}
+      {!loading && !shown.length && <p className="muted empty">No issues here.</p>}
+      <ul className="issues">
+        {shown.map((issue) => (
+          <li key={issue.id}>
+            <Link to={`/issue/${issue.id}`} className="card issue">
+              {issue.photos[0]
+                ? <img src={issue.photos[0].url} alt="" loading="lazy" />
+                : <div className="no-photo">🛠</div>}
+              <div>
+                <strong>{issue.title}</strong>
+                <div className="muted">{issue.location}{issue.locationDetail && ` · ${issue.locationDetail}`}</div>
+                <div className="badges">
+                  <StatusBadge status={issue.status} />
+                  <PriorityBadge priority={issue.priority} />
+                  {isOverdue(issue) && <span className="badge priority-urgent">Overdue</span>}
+                </div>
+                <small className="muted">
+                  {issue.reportedByName} · {formatDate(issue.createdAt)}
+                  {issue.assignedToName && ` · → ${issue.assignedToName}`}
+                </small>
+              </div>
+            </Link>
+          </li>
+        ))}
+      </ul>
+    </>
+  )
+}
