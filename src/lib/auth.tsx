@@ -4,7 +4,7 @@ import { doc, onSnapshot } from 'firebase/firestore'
 import { auth, db } from './firebase'
 import type { Profile } from '../types'
 
-// Must match LOGIN_DOMAIN in functions/index.js.
+// Usernames are turned into addresses on this made-up domain for Firebase Auth.
 const LOGIN_DOMAIN = 'staff.maintplus.app'
 
 export const toEmail = (username: string) => {

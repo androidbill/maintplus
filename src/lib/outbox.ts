@@ -4,7 +4,8 @@ import { useEffect, useState } from 'react'
 import { collection, doc, getDocFromServer, serverTimestamp, writeBatch } from 'firebase/firestore'
 import { createStore, del, entries, set } from 'idb-keyval'
 import { auth, db } from './firebase'
-import { uploadPhotos } from './data'
+import { addPhotos } from './data'
+import { thumbnail } from './util'
 import type { Priority } from '../types'
 
 export interface Draft {
@@ -52,8 +53,8 @@ async function send(draft: Draft) {
   const target = doc(db, 'issues', draft.id)
   // A previous attempt may have succeeded without us hearing back.
   if ((await getDocFromServer(target)).exists()) return
-  const photos = await uploadPhotos(draft.id, draft.uid, draft.photos, 'report')
   const batch = writeBatch(db)
+  await addPhotos(batch, draft.id, draft.uid, 'report', draft.photos)
   batch.set(target, {
     title: draft.title,
     description: draft.description,
@@ -63,7 +64,8 @@ async function send(draft: Draft) {
     locationDetail: draft.locationDetail,
     priority: draft.priority,
     status: 'open',
-    photos,
+    thumb: draft.photos[0] ? await thumbnail(draft.photos[0]) : '',
+    photoCount: draft.photos.length,
     reportedBy: draft.uid,
     reportedByName: draft.byName,
     assignedTo: null,
@@ -76,7 +78,6 @@ async function send(draft: Draft) {
   batch.set(doc(collection(db, 'issues', draft.id, 'activity')), {
     type: 'created',
     text: 'Reported the issue',
-    photos: [],
     by: draft.uid,
     byName: draft.byName,
     at: serverTimestamp(),

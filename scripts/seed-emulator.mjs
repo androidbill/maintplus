@@ -1,12 +1,9 @@
 // Fills the LOCAL emulators with throwaway test accounts. It cannot reach a real project.
-import { createRequire } from 'node:module'
-
 process.env.FIREBASE_AUTH_EMULATOR_HOST = '127.0.0.1:9099'
 process.env.FIRESTORE_EMULATOR_HOST = '127.0.0.1:8080'
-const require = createRequire(new URL('../functions/package.json', import.meta.url))
-const { initializeApp } = require('firebase-admin/app')
-const { getAuth } = require('firebase-admin/auth')
-const { getFirestore, FieldValue } = require('firebase-admin/firestore')
+const { initializeApp } = await import('firebase-admin/app')
+const { getAuth } = await import('firebase-admin/auth')
+const { getFirestore, FieldValue } = await import('firebase-admin/firestore')
 
 initializeApp({ projectId: 'demo-maintplus' })
 

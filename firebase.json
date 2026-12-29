@@ -1,29 +1,15 @@
 {
   "firestore": {
     "rules": "firestore.rules",
-    "location": "nam5"
+    "location": "nam5",
+    "indexes": "firestore.indexes.json"
   },
-  "storage": {
-    "rules": "storage.rules"
-  },
-  "functions": [
-    {
-      "source": "functions",
-      "codebase": "default"
-    }
-  ],
   "emulators": {
     "auth": {
       "port": 9099
     },
     "firestore": {
       "port": 8080
-    },
-    "storage": {
-      "port": 9199
-    },
-    "functions": {
-      "port": 5001
     },
     "ui": {
       "enabled": false

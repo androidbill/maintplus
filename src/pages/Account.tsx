@@ -1,8 +1,8 @@
 import { useEffect, useState, type FormEvent } from 'react'
 import { EmailAuthProvider, reauthenticateWithCredential, updatePassword } from 'firebase/auth'
-import { doc, setDoc } from 'firebase/firestore'
+import { doc, setDoc, updateDoc } from 'firebase/firestore'
 import { logout, useSession } from '../lib/auth'
-import { auth, call, db } from '../lib/firebase'
+import { auth, db } from '../lib/firebase'
 import { useConfig } from '../lib/data'
 import { errorMessage } from '../lib/util'
 
@@ -20,7 +20,8 @@ export function PasswordForm() {
       const user = auth.currentUser!
       await reauthenticateWithCredential(user, EmailAuthProvider.credential(user.email!, current))
       await updatePassword(user, next)
-      await call('passwordChanged', {})
+      // Not awaited: the password is already changed.
+      void updateDoc(doc(db, 'users', user.uid), { mustChangePassword: false })
       setCurrent('')
       setNext('')
       setMessage({ text: 'Password changed.', error: false })

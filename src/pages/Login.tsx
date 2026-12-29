@@ -1,6 +1,8 @@
 import { useState, type FormEvent } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
-import { call, configured } from '../lib/firebase'
+import { sendPasswordResetEmail } from 'firebase/auth'
+import { setupFirstAdmin } from '../lib/accounts'
+import { auth, configured } from '../lib/firebase'
 import { login, useSession } from '../lib/auth'
 import { errorMessage } from '../lib/util'
 
@@ -22,12 +24,25 @@ export function Login({ setup = false }: { setup?: boolean }) {
     setBusy(true)
     setError('')
     try {
-      if (setup) await call('setupFirstAdmin', form)
+      if (setup) await setupFirstAdmin(form)
       await login(form.username, form.password)
       navigate('/')
     } catch (e) {
       setError(errorMessage(e))
       setBusy(false)
+    }
+  }
+
+  const [sent, setSent] = useState('')
+  async function forgot() {
+    const email = form.username.trim()
+    setError('')
+    if (!email.includes('@')) return setSent('Username logins: ask an admin for help.')
+    try {
+      await sendPasswordResetEmail(auth, email)
+      setSent('If that address has a login, a reset link is on its way.')
+    } catch (e) {
+      setError(errorMessage(e))
     }
   }
 
@@ -44,7 +59,7 @@ export function Login({ setup = false }: { setup?: boolean }) {
             <label>Your name<input {...field('name')} autoComplete="name" /></label>
           </>
         )}
-        <label>Username<input {...field('username')} autoComplete="username" autoCapitalize="none" /></label>
+        <label>{setup ? 'Email or username' : 'Username or email'}<input {...field('username')} autoComplete="username" autoCapitalize="none" /></label>
         <label>
           Password
           <input type="password" {...field('password')} minLength={setup ? 8 : undefined} autoComplete={setup ? 'new-password' : 'current-password'} />
@@ -53,7 +68,9 @@ export function Login({ setup = false }: { setup?: boolean }) {
         <button disabled={busy}>{busy ? 'Please wait…' : setup ? 'Create admin account' : 'Sign in'}</button>
       </form>
       <p className="muted">
-        {setup ? <Link to="/">Back to sign in</Link> : 'Forgot your password? Ask an admin to reset it.'}
+        {setup
+          ? <Link to="/">Back to sign in</Link>
+          : sent || <button type="button" className="link" onClick={forgot}>Forgot your password?</button>}
       </p>
     </main>
   )

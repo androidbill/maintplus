@@ -24,9 +24,8 @@ export const errorMessage = (error: unknown) => {
   return (error as Error).message
 }
 
-/** Shrinks a camera photo so it uploads quickly and stays cheap to store. */
-export async function shrinkPhoto(file: File, max = 1600): Promise<Blob> {
-  const image = await createImageBitmap(file, { imageOrientation: 'from-image' })
+async function toJpeg(source: Blob, max: number, quality: number): Promise<Blob> {
+  const image = await createImageBitmap(source, { imageOrientation: 'from-image' })
   const scale = Math.min(1, max / Math.max(image.width, image.height))
   const canvas = document.createElement('canvas')
   canvas.width = Math.round(image.width * scale)
@@ -34,16 +33,38 @@ export async function shrinkPhoto(file: File, max = 1600): Promise<Blob> {
   canvas.getContext('2d')!.drawImage(image, 0, 0, canvas.width, canvas.height)
   image.close()
   return new Promise((resolve, reject) =>
-    canvas.toBlob((blob) => (blob ? resolve(blob) : reject(new Error('Could not read that photo.'))), 'image/jpeg', 0.8),
+    canvas.toBlob((blob) => (blob ? resolve(blob) : reject(new Error('Could not read that photo.'))), 'image/jpeg', quality),
   )
 }
+
+/** Shrinks a camera photo to fit comfortably in the database (about 300 KB at most). */
+export async function shrinkPhoto(file: Blob): Promise<Blob> {
+  let size = 1280
+  let photo = await toJpeg(file, size, 0.7)
+  while (photo.size > 300_000 && size > 400) {
+    size = Math.round(size * 0.8)
+    photo = await toJpeg(file, size, 0.65)
+  }
+  return photo
+}
+
+export const toDataUrl = (blob: Blob) =>
+  new Promise<string>((resolve, reject) => {
+    const reader = new FileReader()
+    reader.onload = () => resolve(reader.result as string)
+    reader.onerror = () => reject(reader.error)
+    reader.readAsDataURL(blob)
+  })
+
+/** Tiny preview shown in the issue list. */
+export const thumbnail = async (photo: Blob) => toDataUrl(await toJpeg(photo, 160, 0.6))
 
 export function downloadCsv(issues: Issue[]) {
   const header = ['Reported', 'Title', 'Description', 'Category', 'Location', 'Room', 'Where exactly', 'Priority', 'Status', 'Reported by', 'Assigned to', 'Due', 'Completed', 'Photos']
   const rows = issues.map((i) => [
     formatDate(i.createdAt), i.title, i.description, i.category, i.location, i.room ?? '', i.locationDetail,
     PRIORITIES[i.priority], STATUSES[i.status], i.reportedByName, i.assignedToName ?? '',
-    i.dueDate ?? '', formatDate(i.completedAt), String(i.photos.length),
+    i.dueDate ?? '', formatDate(i.completedAt), String(i.photoCount),
   ])
   const cell = (value: string) => {
     // Stop spreadsheet apps treating typed text as a formula.

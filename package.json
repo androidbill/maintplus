@@ -11,7 +11,7 @@
     "typecheck": "tsc --noEmit",
     "build": "tsc --noEmit && vite build",
     "preview": "vite preview",
-    "test:rules": "firebase emulators:exec --project demo-maintplus --only auth,firestore,storage \"vitest run\"",
+    "test:rules": "firebase emulators:exec --project demo-maintplus --only auth,firestore \"vitest run\"",
     "icons": "node scripts/make-icons.mjs",
     "deploy": "npm run build && firebase deploy"
   },
@@ -27,6 +27,7 @@
     "@types/react": "^19.3.4",
     "@types/react-dom": "^19.3.0",
     "@vitejs/plugin-react": "^6.4.0",
+    "firebase-admin": "^14.7.0",
     "firebase-tools": "^14.27.0",
     "sharp": "^0.35.6",
     "typescript": "^7.1.2",

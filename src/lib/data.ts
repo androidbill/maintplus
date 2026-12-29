@@ -8,9 +8,10 @@ import {
   query,
   serverTimestamp,
   writeBatch,
+  type WriteBatch,
 } from 'firebase/firestore'
-import { getDownloadURL, ref, uploadBytes } from 'firebase/storage'
-import { db, storage } from './firebase'
+import { db } from './firebase'
+import { toDataUrl } from './util'
 import { isClosed, STATUSES, type Activity, type AppConfig, type Issue, type Photo, type Profile, type Status } from '../types'
 
 export const DEFAULT_CONFIG: AppConfig = {
@@ -59,7 +60,11 @@ export function useIssues() {
 export function useIssue(id: string) {
   const [issue, setIssue] = useState<Issue | null | undefined>(undefined)
   const [activity, setActivity] = useState<Activity[]>([])
+  const [photos, setPhotos] = useState<Photo[]>([])
   useEffect(() => {
+    const stopPhotos = onSnapshot(collection(db, 'issues', id, 'photos'), (snap) =>
+      setPhotos(snap.docs.map((d) => ({ id: d.id, ...d.data() }) as Photo)),
+    )
     const stopIssue = onSnapshot(
       doc(db, 'issues', id),
       (snap) => setIssue(snap.exists() ? toIssue(snap.id, snap.data({ serverTimestamps: 'estimate' })) : null),
@@ -73,20 +78,18 @@ export function useIssue(id: string) {
     return () => {
       stopIssue()
       stopActivity()
+      stopPhotos()
     }
   }, [id])
-  return { issue, activity }
+  return { issue, activity, photos }
 }
 
-export async function uploadPhotos(issueId: string, uid: string, blobs: Blob[], prefix: string) {
-  const photos: Photo[] = []
+/** Adds photos to a write batch, one document each to stay under the size limit. */
+export async function addPhotos(batch: WriteBatch, issueId: string, uid: string, entry: string, blobs: Blob[]) {
   for (const [index, blob] of blobs.entries()) {
-    const path = `issues/${issueId}/${uid}/${prefix}-${index}.jpg`
-    const target = ref(storage, path)
-    await uploadBytes(target, blob, { contentType: blob.type || 'image/jpeg' })
-    photos.push({ path, url: await getDownloadURL(target) })
+    const data = await toDataUrl(blob)
+    batch.set(doc(db, 'issues', issueId, 'photos', `${entry}-${index}`), { data, entry, by: uid })
   }
-  return photos
 }
 
 export type IssueChanges = Partial<
@@ -104,7 +107,6 @@ export async function changeIssue(issue: Issue, me: Profile, changes: IssueChang
   batch.set(doc(collection(db, 'issues', issue.id, 'activity')), {
     type: 'change',
     text: summary,
-    photos: [],
     by: me.uid,
     byName: me.name,
     at: serverTimestamp(),
@@ -116,8 +118,8 @@ export const statusSummary = (from: Status, to: Status) => `Status: ${STATUSES[f
 
 export async function addComment(issueId: string, me: Profile, text: string, blobs: Blob[]) {
   const entry = doc(collection(db, 'issues', issueId, 'activity'))
-  const photos = await uploadPhotos(issueId, me.uid, blobs, entry.id)
   const batch = writeBatch(db)
-  batch.set(entry, { type: 'comment', text, photos, by: me.uid, byName: me.name, at: serverTimestamp() })
+  await addPhotos(batch, issueId, me.uid, entry.id, blobs)
+  batch.set(entry, { type: 'comment', text, by: me.uid, byName: me.name, at: serverTimestamp() })
   await batch.commit()
 }

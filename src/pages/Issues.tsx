@@ -109,8 +109,8 @@ export function Issues({ drafts }: { drafts: Draft[] }) {
         {shown.map((issue) => (
           <li key={issue.id}>
             <Link to={`/issue/${issue.id}`} className="card issue">
-              {issue.photos[0]
-                ? <img src={issue.photos[0].url} alt="" loading="lazy" />
+              {issue.thumb
+                ? <img src={issue.thumb} alt="" loading="lazy" />
                 : <div className="no-photo">🛠</div>}
               <div>
                 <strong>{issue.title}</strong>

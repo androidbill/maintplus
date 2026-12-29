@@ -7,15 +7,25 @@ import { useStaff } from '../lib/staff'
 import { errorMessage, formatDate, isOverdue, place } from '../lib/util'
 import { PRIORITIES, STATUSES, type Issue, type Photo, type Priority, type Status } from '../types'
 
-const Gallery = ({ photos }: { photos: Photo[] }) => (
-  <div className="thumbs">
-    {photos.map((p) => (
-      <a key={p.path} className="thumb" href={p.url} target="_blank" rel="noreferrer">
-        <img src={p.url} alt="Issue photo" />
-      </a>
-    ))}
-  </div>
-)
+function Gallery({ photos }: { photos: Photo[] }) {
+  const [open, setOpen] = useState('')
+  return (
+    <>
+      <div className="thumbs">
+        {photos.map((p) => (
+          <button type="button" key={p.id} className="thumb photo" onClick={() => setOpen(p.data)}>
+            <img src={p.data} alt="Issue photo" />
+          </button>
+        ))}
+      </div>
+      {open && (
+        <div className="viewer" onClick={() => setOpen('')}>
+          <img src={open} alt="Issue photo, full size. Tap to close." />
+        </div>
+      )}
+    </>
+  )
+}
 
 function Manage({ issue }: { issue: Issue }) {
   const me = useSession().profile!
@@ -99,14 +109,13 @@ function CommentForm({ issueId }: { issueId: string }) {
   async function submit(event: FormEvent) {
     event.preventDefault()
     if (!text.trim() && !photos.length) return
-    if (photos.length && !navigator.onLine) return setError('Photos in updates need a connection. Try again when online.')
     setBusy(true)
     setError('')
-    const sending = addComment(issueId, me, text.trim(), photos)
-    sending.catch((e) => setError(errorMessage(e)))
     try {
-      // Text-only notes queue offline, so don't hold the form for the server.
-      if (photos.length) await sending
+      // Not awaited when offline: Firestore queues it and sends it later.
+      const sending = addComment(issueId, me, text.trim(), photos)
+      sending.catch((e) => setError(errorMessage(e)))
+      if (navigator.onLine) await sending
       setText('')
       setPhotos([])
     } catch {
@@ -133,7 +142,7 @@ export function IssueDetail() {
   const { id = '' } = useParams()
   const navigate = useNavigate()
   const me = useSession().profile!
-  const { issue, activity } = useIssue(id)
+  const { issue, activity, photos } = useIssue(id)
 
   if (issue === undefined) return <p className="muted">Loading…</p>
   if (issue === null) return <p className="muted">Issue not found.</p>
@@ -150,7 +159,7 @@ export function IssueDetail() {
         </div>
         <h2>{issue.title}</h2>
         <p className="pre">{issue.description}</p>
-        <Gallery photos={issue.photos} />
+        <Gallery photos={photos.filter((p) => p.entry === 'report')} />
         <dl>
           <dt>Location</dt><dd>{place(issue)}</dd>
           <dt>Category</dt><dd>{issue.category}</dd>
@@ -168,7 +177,7 @@ export function IssueDetail() {
             <li key={a.id} className={a.type}>
               <small className="muted">{a.byName} · {formatDate(a.at)}</small>
               {a.text && <div className="pre">{a.text}</div>}
-              <Gallery photos={a.photos} />
+              <Gallery photos={photos.filter((p) => p.entry === a.id)} />
             </li>
           ))}
         </ul>

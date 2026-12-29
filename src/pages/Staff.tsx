@@ -1,6 +1,9 @@
 import { useState, type FormEvent } from 'react'
 import { useSession } from '../lib/auth'
-import { call } from '../lib/firebase'
+import { sendPasswordResetEmail } from 'firebase/auth'
+import { doc, updateDoc } from 'firebase/firestore'
+import { createStaff } from '../lib/accounts'
+import { auth, db } from '../lib/firebase'
 import { useStaff } from '../lib/staff'
 import { errorMessage } from '../lib/util'
 import type { Profile } from '../types'
@@ -8,19 +11,18 @@ import type { Profile } from '../types'
 const empty = { name: '', username: '', password: '', role: 'staff' }
 
 function Person({ person, self }: { person: Profile; self: boolean }) {
-  const [password, setPassword] = useState<string | null>(null)
   const [message, setMessage] = useState('')
 
-  async function update(changes: Record<string, unknown>, done = '') {
+  async function run(action: Promise<unknown>, done = '') {
     setMessage('Saving…')
     try {
-      await call('updateStaff', { uid: person.uid, ...changes })
+      await action
       setMessage(done)
-      setPassword(null)
     } catch (e) {
       setMessage(errorMessage(e))
     }
   }
+  const update = (changes: Partial<Profile>) => run(updateDoc(doc(db, 'users', person.uid), changes))
 
   return (
     <li className={`card ${person.active ? '' : 'inactive'}`}>
@@ -34,7 +36,11 @@ function Person({ person, self }: { person: Profile; self: boolean }) {
         </div>
       </div>
       <div className="row">
-        <button className="secondary" onClick={() => setPassword(password === null ? '' : null)}>Reset password</button>
+        {person.username.includes('@') && (
+          <button className="secondary" onClick={() => run(sendPasswordResetEmail(auth, person.username), 'Reset link emailed.')}>
+            Email reset link
+          </button>
+        )}
         {!self && (
           <>
             <button className="secondary" onClick={() => update({ role: person.role === 'admin' ? 'staff' : 'admin' })}>
@@ -49,12 +55,6 @@ function Person({ person, self }: { person: Profile; self: boolean }) {
           </>
         )}
       </div>
-      {password !== null && (
-        <form className="row" onSubmit={(e) => { e.preventDefault(); void update({ password }, 'Password changed.') }}>
-          <input aria-label="New temporary password" placeholder="New temporary password" minLength={8} required value={password} onChange={(e) => setPassword(e.target.value)} />
-          <button>Save</button>
-        </form>
-      )}
       {message && <p className="muted">{message}</p>}
     </li>
   )
@@ -78,7 +78,7 @@ export function Staff() {
     setBusy(true)
     setMessage({ text: '', error: false })
     try {
-      await call('createStaff', form)
+      await createStaff(form)
       setMessage({ text: `Created ${form.username}. Give them the temporary password; they'll choose their own at first sign-in.`, error: false })
       setForm(empty)
     } catch (e) {
@@ -93,7 +93,8 @@ export function Staff() {
       <form className="card" onSubmit={create} autoComplete="off">
         <h2>Add a login</h2>
         <label>Full name<input {...field('name')} maxLength={80} /></label>
-        <label>Username<input {...field('username')} autoCapitalize="none" placeholder="e.g. jsmith" /></label>
+        <label>Email or username<input {...field('username')} autoCapitalize="none" placeholder="e.g. jsmith@example.com or jsmith" /></label>
+        <p className="muted">Use an email if you can: a forgotten password can then be reset by email. A username can't be reset.</p>
         <label>Temporary password<input {...field('password')} minLength={8} autoComplete="off" /></label>
         <label>
           Role

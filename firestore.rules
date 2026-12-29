@@ -8,11 +8,44 @@ service cloud.firestore {
     function active() { return request.auth != null && me().active == true; }
     function admin() { return active() && me().role == 'admin'; }
 
-    // Accounts are written only by Cloud Functions.
+    // The first admin proves they hold the setup code. Only its hash is stored here,
+    // and this can happen once.
+    match /setup/owner {
+      allow create: if request.auth != null
+        && !exists(/databases/$(database)/documents/setup/owner)
+        && request.resource.data.uid == request.auth.uid
+        && hashing.sha256(request.resource.data.code).toHexString().lower()
+             == 'a6bf37c14589c459565f7da4c351883a9af2d9ec8df833abb5251cf33e8d6d4b';
+    }
+
+    function validAccount() {
+      let data = request.resource.data;
+      return data.keys().hasOnly(['name', 'username', 'role', 'active', 'mustChangePassword', 'createdAt'])
+        && data.name is string && data.name.size() > 0 && data.name.size() <= 80
+        && data.role in ['admin', 'staff']
+        && data.active is bool;
+    }
+
+    // A login without one of these documents can do nothing.
     match /users/{uid} {
       allow get: if request.auth != null && request.auth.uid == uid;
       allow read: if admin();
-      allow write: if false;
+
+      allow create: if admin() && validAccount();
+      allow create: if request.auth != null && request.auth.uid == uid
+        && !exists(/databases/$(database)/documents/setup/owner)
+        && getAfter(/databases/$(database)/documents/setup/owner).data.uid == uid
+        && validAccount() && request.resource.data.role == 'admin';
+
+      // Admins can't demote or deactivate themselves.
+      allow update: if admin() && validAccount()
+        && (uid != request.auth.uid
+            || (request.resource.data.role == 'admin' && request.resource.data.active == true));
+      allow update: if active() && request.auth.uid == uid
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['mustChangePassword'])
+        && request.resource.data.mustChangePassword == false;
+
+      allow delete: if false;
     }
 
     match /config/{doc} {
@@ -26,7 +59,7 @@ service cloud.firestore {
       allow create: if active()
         && request.resource.data.keys().hasOnly([
              'title', 'description', 'category', 'location', 'room', 'locationDetail', 'priority',
-             'status', 'photos', 'reportedBy', 'reportedByName', 'assignedTo',
+             'status', 'thumb', 'photoCount', 'reportedBy', 'reportedByName', 'assignedTo',
              'assignedToName', 'dueDate', 'createdAt', 'updatedAt', 'completedAt'])
         && request.resource.data.reportedBy == request.auth.uid
         && request.resource.data.reportedByName == me().name
@@ -43,8 +76,10 @@ service cloud.firestore {
         && request.resource.data.description.size() <= 4000
         && request.resource.data.room is string
         && request.resource.data.room.size() <= 60
-        && request.resource.data.photos is list
-        && request.resource.data.photos.size() <= 6;
+        && request.resource.data.thumb is string
+        && request.resource.data.thumb.size() <= 60000
+        && request.resource.data.photoCount is int
+        && request.resource.data.photoCount <= 6;
 
       // Admins manage everything except who reported it and when.
       allow update: if admin()
@@ -60,18 +95,29 @@ service cloud.firestore {
 
       allow delete: if false;
 
+      // Photos are small JPEGs kept in the database (no paid file storage).
+      match /photos/{photoId} {
+        allow read: if active();
+        allow create: if active()
+          && request.resource.data.keys().hasOnly(['data', 'entry', 'by'])
+          && request.resource.data.by == request.auth.uid
+          && request.resource.data.entry is string
+          && request.resource.data.data is string
+          && request.resource.data.data.size() <= 500000
+          && request.resource.data.data[0:23] == 'data:image/jpeg;base64,'
+          && existsAfter(/databases/$(database)/documents/issues/$(issueId));
+      }
+
       // Append-only history.
       match /activity/{entryId} {
         allow read: if active();
         allow create: if active()
-          && request.resource.data.keys().hasOnly(['type', 'text', 'photos', 'by', 'byName', 'at'])
+          && request.resource.data.keys().hasOnly(['type', 'text', 'by', 'byName', 'at'])
           && request.resource.data.by == request.auth.uid
           && request.resource.data.byName == me().name
           && request.resource.data.at == request.time
           && request.resource.data.text is string
           && request.resource.data.text.size() <= 4000
-          && request.resource.data.photos is list
-          && request.resource.data.photos.size() <= 6
           && (request.resource.data.type in ['created', 'comment']
               || (request.resource.data.type == 'change'
                   && (admin() || getAfter(/databases/$(database)/documents/issues/$(issueId))

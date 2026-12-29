@@ -14,7 +14,8 @@ export type Priority = keyof typeof PRIORITIES
 
 export const isClosed = (status: Status) => status === 'done' || status === 'wont_fix'
 
-export interface Photo { path: string; url: string }
+/** A JPEG data URL; `entry` is 'report' or the history entry it belongs to. */
+export interface Photo { id: string; data: string; entry: string }
 
 export interface Issue {
   id: string
@@ -26,7 +27,8 @@ export interface Issue {
   locationDetail: string
   priority: Priority
   status: Status
-  photos: Photo[]
+  thumb: string
+  photoCount: number
   reportedBy: string
   reportedByName: string
   assignedTo: string | null
@@ -41,7 +43,6 @@ export interface Activity {
   id: string
   type: 'created' | 'comment' | 'change'
   text: string
-  photos: Photo[]
   by: string
   byName: string
   at: Timestamp | null
