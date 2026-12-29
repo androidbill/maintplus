@@ -41,6 +41,12 @@ the report is saved on the phone and sent when the app is open and back online.
 **Reporter:** can edit or delete their report while it's still New, and reopen it if the fix
 didn't hold.
 
+**Finding things:** views for urgent, not started, waiting, due in 3 days, overdue and no update
+for 7+ days; filter by person, or "older than N days".
+
+**Team workload** (everyone): open, urgent, overdue, waiting and stale counts per person; admins
+can move all of someone's open issues to another person.
+
 **Admins:** Issues (counts, filters, CSV, print), **Insights** (open work by status and person,
 average days to fix, cost), Staff, Audit, and Account (buildings, locations, categories).
 
@@ -54,10 +60,13 @@ Safari; Android: Chrome menu → Install app).
 ## Audit log
 
 **Admins → Audit** lists every change (accounts, buildings, settings, issues, updates) with the
-values before and after, plus sign-ins, sign-outs, exports and prints. The security rules
+values before and after, plus sign-ins, failed sign-ins, sign-outs, password-reset requests, who opened which issue, exports
+and prints. The security rules
 refuse a change that isn't logged, and nobody can edit or delete entries through the app.
-Limits: failed sign-ins and simply viewing a page aren't recorded, and whoever owns the
-Firebase project can still change data in the Firebase console.
+Limits: list screens aren't logged (only opening an issue or the audit log), views and
+failed sign-ins made offline may be missed, and whoever owns the Firebase project can still
+change data in the Firebase console. Because failed sign-ins are recorded before anyone is
+signed in, a stranger could deliberately flood the log and use up the free daily allowance.
 
 ## Updates
 

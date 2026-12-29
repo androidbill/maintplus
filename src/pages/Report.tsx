@@ -3,7 +3,8 @@ import { useNavigate } from 'react-router-dom'
 import { PhotoPicker } from '../components/ui'
 import { useSession } from '../lib/auth'
 import { ALL, useBuildings } from '../lib/buildings'
-import { useConfig, useTeam } from '../lib/data'
+import { useConfig, useIssues, useTeam } from '../lib/data'
+import { openCount } from '../lib/workload'
 import { newIssueId, queueReport } from '../lib/outbox'
 import { errorMessage } from '../lib/util'
 import { PRIORITIES, type Priority } from '../types'
@@ -26,7 +27,12 @@ export function Report() {
   const [error, setError] = useState('')
   const team = useTeam()
   const [picked, setPicked] = useState('')
-  const assignee = team.members.find((m) => m.id === (picked || config.defaultAssignee))
+  const { issues } = useIssues()
+  // You can always take it yourself, even before the team list has loaded.
+  const people = team.members.some((m) => m.id === me.personId)
+    ? team.members
+    : [{ id: me.personId, name: me.name }, ...team.members]
+  const assignee = people.find((m) => m.id === (picked || config.defaultAssignee))
   const [busy, setBusy] = useState(false)
 
   async function submit(event: FormEvent) {
@@ -117,10 +123,14 @@ export function Report() {
         Assign to
         <select required value={assignee?.id ?? ''} onChange={(e) => setPicked(e.target.value)}>
           <option value="" disabled>Choose who handles it…</option>
-          {team.members.map((m) => <option key={m.id} value={m.id}>{m.id === me.personId ? `${m.name} (me)` : m.name}</option>)}
+          {people.map((m) => <option key={m.id} value={m.id}>{m.name}{m.id === me.personId ? ' (me)' : ''} · {openCount(issues, m.id)} open</option>)}
         </select>
       </label>
-      {team.loaded && !team.members.length && <p className="error">No one can be assigned yet. Ask an admin to open the app once.</p>}
+      <div className="row">
+        <button type="button" className="secondary" disabled={assignee?.id === me.personId} onClick={() => setPicked(me.personId)}>
+          {assignee?.id === me.personId ? '✓ Assigned to me' : 'Assign to me'}
+        </button>
+      </div>
       {error && <p className="error">{error}</p>}
       <button disabled={busy}>{busy ? 'Saving…' : 'Submit report'}</button>
     </form>

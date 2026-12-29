@@ -1,9 +1,11 @@
 import { useEffect, useState, type FormEvent } from 'react'
 import { useNavigate, useParams } from 'react-router-dom'
 import { PhotoPicker, PriorityBadge, StatusBadge } from '../components/ui'
+import { logEvent } from '../lib/audit'
 import { useSession } from '../lib/auth'
 import { useBuildings } from '../lib/buildings'
-import { addComment, changeIssue, statusSummary, useConfig, useIssue, useTeam, type IssueChanges } from '../lib/data'
+import { addComment, changeIssue, statusSummary, useConfig, useIssue, useIssues, useTeam, type IssueChanges } from '../lib/data'
+import { openCount } from '../lib/workload'
 import { errorMessage, formatDate, isOverdue, place } from '../lib/util'
 import { isClosed, PRIORITIES, STATUSES, type Issue, type Photo, type Priority, type Status } from '../types'
 
@@ -73,6 +75,7 @@ const fields = (issue: Issue) => ({
 function WorkOrder({ issue }: { issue: Issue }) {
   const me = useSession().profile!
   const { members } = useTeam()
+  const { issues } = useIssues()
   const [form, setForm] = useState(() => fields(issue))
   const [note, setNote] = useState('')
   const [photos, setPhotos] = useState<Blob[]>([])
@@ -161,7 +164,7 @@ function WorkOrder({ issue }: { issue: Issue }) {
           Assigned to
           <select required value={form.assignedTo} onChange={(e) => set('assignedTo', e.target.value)}>
             <option value="" disabled>Choose…</option>
-            {assignees.map((m) => <option key={m.id} value={m.id}>{m.name}</option>)}
+            {assignees.map((m) => <option key={m.id} value={m.id}>{m.name} · {openCount(issues, m.id)} open</option>)}
           </select>
         </label>
         <label>
@@ -270,6 +273,12 @@ export function IssueDetail() {
   const { buildings } = useBuildings()
   const [editing, setEditing] = useState(false)
   const { busy, error, save } = useSave()
+  const title = issue?.title
+
+  // One entry each time the issue is opened.
+  useEffect(() => {
+    if (title) void logEvent(me, 'issue_viewed', `Viewed "${title}"`)
+  }, [id, Boolean(title)])
 
   if (issue === undefined) return <p className="muted empty">Loading…</p>
   if (issue === null || (issue.deleted && me.role !== 'admin' && issue.assignedTo !== me.personId)) {

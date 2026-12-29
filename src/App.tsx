@@ -21,6 +21,7 @@ import { Issues } from './pages/Issues'
 import { Login } from './pages/Login'
 import { Report } from './pages/Report'
 import { Staff } from './pages/Staff'
+import { Workload } from './pages/Workload'
 
 // Offline support. New releases are applied by updateIfBehind at sign-in.
 registerSW({ immediate: true })
@@ -91,6 +92,7 @@ function Shell() {
         <Routes>
           <Route path="/" element={<Issues drafts={drafts} />} />
           <Route path="/report" element={<Report />} />
+          <Route path="/workload" element={<Workload />} />
           <Route path="/issue/:id" element={<IssueDetail />} />
           <Route path="/account" element={<Account unsent={drafts.length} />} />
           {admin && <Route path="/staff" element={<Staff />} />}

@@ -2,6 +2,7 @@ import { useState, type FormEvent } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import { sendPasswordResetEmail } from 'firebase/auth'
 import { MIN_PASSWORD, setupFirstAdmin } from '../lib/accounts'
+import { ANONYMOUS, logEvent } from '../lib/audit'
 import { useBuildings } from '../lib/buildings'
 import { auth, configured } from '../lib/firebase'
 import { login, useSession } from '../lib/auth'
@@ -33,6 +34,8 @@ export function Login({ setup = false }: { setup?: boolean }) {
       if (!building && open.length === 1) select(open[0].id)
       navigate('/')
     } catch (e) {
+      // The username only, never the password.
+      if (!setup) void logEvent(ANONYMOUS, 'sign_in_failed', `Failed sign-in for "${form.username.trim().slice(0, 80)}"`)
       setError(errorMessage(e))
       setBusy(false)
     }
@@ -45,6 +48,7 @@ export function Login({ setup = false }: { setup?: boolean }) {
     if (!email.includes('@')) return setSent('Username logins: ask an admin for help.')
     try {
       await sendPasswordResetEmail(auth, email)
+      void logEvent(ANONYMOUS, 'reset_requested', `Password reset requested for ${email.slice(0, 80)}`)
       setSent('If that address has a login, a reset link is on its way.')
     } catch (e) {
       setError(errorMessage(e))

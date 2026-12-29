@@ -171,6 +171,16 @@ describe('audit', () => {
     await assertFails(setDoc(doc(db('sam'), 'audit', 'other'), event('boss', 'boss')))
     await assertFails(setDoc(doc(db('sam'), 'audit', 'fake'), event('sam', 'sam', 'issues/one')))
   })
+  it('records failed sign-ins from strangers, and nothing else from them', async () => {
+    const anyone = env.unauthenticatedContext().firestore() as unknown as Firestore
+    const entry = (extra = {}) => ({ action: 'sign_in_failed', summary: 'Failed sign-in for "x"', path: '', before: null, after: null, by: '', byName: 'Not signed in', at: serverTimestamp(), ...extra })
+    await assertSucceeds(setDoc(doc(anyone, 'audit', 'anon1'), entry()))
+    await assertFails(setDoc(doc(anyone, 'audit', 'anon2'), entry({ byName: 'boss' })))
+    await assertFails(setDoc(doc(anyone, 'audit', 'anon3'), entry({ action: 'signed_in' })))
+    await assertFails(setDoc(doc(anyone, 'audit', 'anon4'), entry({ summary: 'x'.repeat(500) })))
+    await assertFails(getDoc(doc(anyone, 'audit', 'anon1')))
+    await assertFails(setDoc(doc(db('sam'), 'issues', 'one', 'photos', 'sneaky'), { ...photo('sam'), entry: 'c1' }))
+  })
   it('keeps issue history honest', async () => {
     const comment = () => {
       const store = db('sam')

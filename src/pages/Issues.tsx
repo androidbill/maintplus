@@ -4,7 +4,8 @@ import { PriorityBadge, StatusBadge } from '../components/ui'
 import { useSession } from '../lib/auth'
 import { logEvent } from '../lib/audit'
 import { ALL, useBuildings } from '../lib/buildings'
-import { useConfig, useIssues } from '../lib/data'
+import { useConfig, useIssues, useTeam } from '../lib/data'
+import { ageInDays, isDueSoon, isStale } from '../lib/workload'
 import { discard, flush, type Draft } from '../lib/outbox'
 import { downloadCsv, formatDate, isOverdue, place } from '../lib/util'
 import { isClosed, PRIORITIES, STATUSES, type Issue } from '../types'
@@ -13,10 +14,14 @@ const rank = { urgent: 0, high: 1, normal: 2, low: 3 }
 
 const views: Record<string, { label: string; test: (i: Issue, uid: string) => boolean }> = {
   active: { label: 'To do', test: (i) => !isClosed(i.status) },
-  urgent: { label: 'Urgent / high', test: (i) => !isClosed(i.status) && rank[i.priority] < 2 },
+  critical: { label: 'Urgent (critical)', test: (i) => !isClosed(i.status) && i.priority === 'urgent' },
+  urgent: { label: 'Urgent + high', test: (i) => !isClosed(i.status) && rank[i.priority] < 2 },
   waiting: { label: 'Waiting', test: (i) => ['ordered_parts', 'waiting_repairman', 'waiting_approval', 'on_hold'].includes(i.status) },
   unassigned: { label: 'Unassigned', test: (i) => !isClosed(i.status) && !i.assignedTo },
   overdue: { label: 'Overdue', test: isOverdue },
+  stale: { label: 'No update 7+ days', test: isStale },
+  notStarted: { label: 'Not started', test: (i) => i.status === 'open' },
+  dueSoon: { label: 'Due in 3 days', test: isDueSoon },
   assigned: { label: 'Assigned to me', test: (i, uid) => !isClosed(i.status) && i.assignedTo === uid },
   mine: { label: 'My reports', test: (i, uid) => i.reportedBy === uid },
   closed: { label: 'Closed', test: (i) => isClosed(i.status) },
@@ -32,6 +37,7 @@ export function Issues({ drafts }: { drafts: Draft[] }) {
   const me = useSession().profile!
   const admin = me.role === 'admin'
   const config = useConfig()
+  const { members } = useTeam()
   const { issues: everything, loading, error } = useIssues()
   const { buildings, selected } = useBuildings()
   const oneBuilding = buildings.some((b) => b.id === selected)
@@ -55,6 +61,8 @@ export function Issues({ drafts }: { drafts: Draft[] }) {
   const shown = issues
     .filter((i) => inView(view, i, me.personId))
     .filter((i) => !get('status') || i.status === get('status'))
+    .filter((i) => !get('assignee') || i.assignedTo === get('assignee'))
+    .filter((i) => !(Number(get('older')) > 0) || ageInDays(i) > Number(get('older')))
     .filter((i) => !get('priority') || i.priority === get('priority'))
     .filter((i) => !get('location') || i.location === get('location'))
     .filter((i) => !get('category') || i.category === get('category'))
@@ -63,9 +71,13 @@ export function Issues({ drafts }: { drafts: Draft[] }) {
       [i.title, i.description, buildingName(i), i.room, i.locationDetail, i.location, i.category, i.reportedByName, i.assignedToName]
         .join(' ').toLowerCase().includes(search),
     )
-  if (view !== 'closed' && view !== 'all') shown.sort((a, b) => rank[a.priority] - rank[b.priority])
+  // The list arrives newest first.
+  const sort = get('sort') || (view === 'closed' || view === 'all' ? 'newest' : 'priority')
+  if (sort === 'priority') shown.sort((a, b) => rank[a.priority] - rank[b.priority])
+  if (sort === 'oldest') shown.reverse()
+  if (sort === 'due') shown.sort((a, b) => (a.dueDate || '9999').localeCompare(b.dueDate || '9999'))
 
-  const tiles = admin ? ['active', 'assigned', 'urgent', 'waiting', 'overdue'] : ['assigned', 'active', 'mine']
+  const tiles = admin ? ['active', 'assigned', 'critical', 'notStarted', 'waiting', 'overdue'] : ['assigned', 'active', 'critical', 'mine']
   const filter = (key: string, label: string, options: [string, string][]) => (
     <select aria-label={label} value={get(key)} onChange={(e) => set(key, e.target.value)}>
       <option value="">{label}</option>
@@ -104,10 +116,34 @@ export function Issues({ drafts }: { drafts: Draft[] }) {
         <select aria-label="View" value={view} onChange={(e) => set('view', e.target.value)}>
           {Object.entries(views).filter(([key]) => admin || key !== 'deleted').map(([key, v]) => <option key={key} value={key}>{v.label}</option>)}
         </select>
+        {filter('assignee', 'Anyone assigned', members.map((m) => [m.id, m.name]))}
         {filter('status', 'Any status', Object.entries(STATUSES))}
         {filter('priority', 'Any priority', Object.entries(PRIORITIES))}
         {filter('location', 'Any location', config.locations.map((l) => [l, l]))}
         {filter('category', 'Any category', config.categories.map((c) => [c, c]))}
+        <select aria-label="Sort" value={sort} onChange={(e) => set('sort', e.target.value)}>
+          <option value="priority">Sort: priority</option>
+          <option value="newest">Sort: newest</option>
+          <option value="oldest">Sort: oldest</option>
+          <option value="due">Sort: due date</option>
+        </select>
+      </div>
+
+      <div className="row no-print ages">
+        <span>Older than</span>
+        <input type="number" min="0" inputMode="numeric" aria-label="Older than how many days" placeholder="any" value={get('older')} onChange={(e) => set('older', e.target.value)} />
+        <span>days</span>
+        {[3, 7, 30].map((days) => (
+          <button key={days} type="button" className={`chip ${get('older') === String(days) ? 'selected' : ''}`} onClick={() => set('older', get('older') === String(days) ? '' : String(days))}>
+            {days}+
+          </button>
+        ))}
+        {params.size > 0 && <button type="button" className="link" onClick={() => setParams({}, { replace: true })}>Clear filters</button>}
+      </div>
+      <p className="muted">{shown.length} issue{shown.length === 1 ? '' : 's'} shown</p>
+
+      <div className="row no-print">
+        <Link className="button secondary" to="/workload"><Icon name="users" size={18} /> Team workload</Link>
       </div>
 
       {admin && (
@@ -138,6 +174,7 @@ export function Issues({ drafts }: { drafts: Draft[] }) {
                 </div>
                 <small className="muted">
                   {issue.reportedByName} · {formatDate(issue.createdAt)}
+                  {!isClosed(issue.status) && ageInDays(issue) > 0 && ` · open ${ageInDays(issue)}d`}
                   {issue.assignedToName && ` · → ${issue.assignedToName}`}
                 </small>
               </div>

@@ -44,6 +44,11 @@ export function Audit() {
   const [person, setPerson] = useState('')
   const [action, setAction] = useState('')
   const [search, setSearch] = useState('')
+  const [views, setViews] = useState(false)
+
+  useEffect(() => {
+    void logEvent(me, 'audit_viewed', 'Opened the audit log')
+  }, [])
 
   useEffect(() => {
     const range = []
@@ -64,6 +69,7 @@ export function Audit() {
     (e) =>
       (!person || e.byName === person) &&
       (!action || e.action === action) &&
+      (views || action || !e.action.endsWith('_viewed')) &&
       (!search || `${e.summary} ${e.byName} ${JSON.stringify(changes(e))}`.toLowerCase().includes(search.toLowerCase())),
   )
 
@@ -82,7 +88,7 @@ export function Audit() {
   return (
     <>
       <h2>Audit log</h2>
-      <p className="muted">Every change and sign-in. Entries can't be edited or deleted in the app.</p>
+      <p className="muted">Every change, sign-in, failed sign-in, view and export. Entries can't be edited or deleted in the app.</p>
       <div className="filters no-print">
         <input type="search" aria-label="Search" placeholder="Search…" value={search} onChange={(e) => setSearch(e.target.value)} />
         <label>From<input type="date" value={from} onChange={(e) => setFrom(e.target.value)} /></label>
@@ -96,6 +102,7 @@ export function Audit() {
           {unique(entries.map((e) => e.action)).map((a) => <option key={a} value={a}>{label(a)}</option>)}
         </select>
       </div>
+      <label className="check no-print"><input type="checkbox" checked={views} onChange={(e) => setViews(e.target.checked)} /> Show who viewed what</label>
       <button className="secondary no-print" disabled={!shown.length} onClick={exportCsv}>Export CSV</button>
       {error && <p className="error">{error}</p>}
       <ul className="plain">

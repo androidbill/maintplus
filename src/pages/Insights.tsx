@@ -2,6 +2,7 @@ import { useState } from 'react'
 import { useBuildings } from '../lib/buildings'
 import { useIssues } from '../lib/data'
 import { isOverdue } from '../lib/util'
+import { ageInDays } from '../lib/workload'
 import { isClosed, STATUSES, type Issue } from '../types'
 
 const DAY = 86_400_000
@@ -66,6 +67,12 @@ export function Insights() {
       <div className="tiles stats">
         {stats.map(([label, value]) => <div key={label} className="tile"><b>{value}</b><span>{label}</span></div>)}
       </div>
+      <Bars
+        title="Age of open issues"
+        rows={([['0–2 days', 0, 2], ['3–7 days', 3, 7], ['8–30 days', 8, 30], ['Over 30 days', 31, Infinity]] as const).map(
+          ([label, low, high]) => [label, open.filter((i) => ageInDays(i) >= low && ageInDays(i) <= high).length],
+        )}
+      />
       <Bars title="Open work by status" rows={tally(open, (i) => STATUSES[i.status])} />
       <Bars title="Open work by person" rows={tally(open, (i) => i.assignedToName ?? 'Unassigned')} />
       <Bars title="By category" rows={tally(scope, (i) => i.category)} />

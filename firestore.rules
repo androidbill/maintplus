@@ -39,8 +39,20 @@ service cloud.firestore {
         && ((request.resource.data.path == ''
               && request.resource.data.before == null
               && request.resource.data.after == null
-              && request.resource.data.action in ['signed_in', 'signed_out', 'exported', 'printed', 'reset_email'])
+              && request.resource.data.action in ['signed_in', 'signed_out', 'exported', 'printed', 'reset_email',
+                   'issue_viewed', 'audit_viewed'])
             || getAfter(path('/databases/' + database + '/documents/' + request.resource.data.path)).data.auditId == entryId);
+    }
+
+    // Before sign-in only these two things can be recorded, in this exact shape.
+    match /audit/{entryId} {
+      allow create: if request.auth == null
+        && request.resource.data.keys().hasOnly(['action', 'summary', 'path', 'before', 'after', 'by', 'byName', 'at'])
+        && request.resource.data.action in ['sign_in_failed', 'reset_requested']
+        && request.resource.data.by == '' && request.resource.data.byName == 'Not signed in'
+        && request.resource.data.path == '' && request.resource.data.before == null
+        && request.resource.data.after == null && request.resource.data.at == request.time
+        && request.resource.data.summary is string && request.resource.data.summary.size() <= 150;
     }
 
     // The first admin proves they hold the setup code. Only its hash is stored here,
@@ -174,7 +186,12 @@ service cloud.firestore {
           && request.resource.data.data is string
           && request.resource.data.data.size() <= 500000
           && request.resource.data.data[0:23] == 'data:image/jpeg;base64,'
-          && existsAfter(/databases/$(database)/documents/issues/$(issueId));
+          // Only together with the report or the history entry that records it.
+          && ((request.resource.data.entry == 'report'
+                && !exists(/databases/$(database)/documents/issues/$(issueId))
+                && existsAfter(/databases/$(database)/documents/issues/$(issueId)))
+              || (!exists(/databases/$(database)/documents/issues/$(issueId)/activity/$(request.resource.data.entry))
+                && existsAfter(/databases/$(database)/documents/issues/$(issueId)/activity/$(request.resource.data.entry))));
       }
 
       // Append-only history.

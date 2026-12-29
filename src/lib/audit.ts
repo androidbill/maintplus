@@ -60,8 +60,15 @@ export function auditedChange(
   })
 }
 
+type EventName =
+  | 'signed_in' | 'signed_out' | 'exported' | 'printed' | 'reset_email' | 'issue_viewed' | 'audit_viewed'
+  | 'sign_in_failed' | 'reset_requested'
+
+/** Used for the few events that happen before sign-in. */
+export const ANONYMOUS: Actor = { uid: '', name: 'Not signed in' }
+
 /** Things that happen without changing a record: sign-ins, exports and so on. */
-export function logEvent(actor: Actor, action: 'signed_in' | 'signed_out' | 'exported' | 'printed' | 'reset_email', summary: string) {
+export function logEvent(actor: Actor, action: EventName, summary: string) {
   return setDoc(doc(collection(db, 'audit')), {
     action,
     summary,

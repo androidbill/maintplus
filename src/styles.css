@@ -165,3 +165,11 @@ dd { margin: 0; overflow-wrap: anywhere; }
   .issue { break-inside: avoid; }
 }
 .chip.selected { background: var(--brand); border-color: var(--brand); color: #fff; box-shadow: none; }
+.person { display: flex; align-items: center; gap: 10px; color: inherit; text-decoration: none; }
+.person strong { flex: 1; overflow-wrap: anywhere; }
+.person b { font-size: 26px; }
+.person small { color: var(--muted); }
+.avatar { display: grid; place-items: center; width: 40px; height: 40px; flex: none; border-radius: 50%; background: linear-gradient(135deg, #1d4ed8, #60a5fa); color: #fff; font-weight: 700; }
+.ages input { flex: 0 0 78px; min-width: 0; width: 78px; margin: 0; }
+.check { display: flex; align-items: center; gap: 8px; }
+.check input { width: 20px; height: 20px; margin: 0; }
