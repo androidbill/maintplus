@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react'
 import { Navigate, NavLink, Route, Routes } from 'react-router-dom'
 import { registerSW } from 'virtual:pwa-register'
 import { Menu } from './components/Menu'
-import { updateIfBehind } from './lib/update'
+import { updateIfBehind, VERSION } from './lib/update'
 import { logout, useSession } from './lib/auth'
 import { ALL, useBuildings } from './lib/buildings'
 import { useOutbox } from './lib/outbox'
@@ -41,7 +41,10 @@ function Shell() {
     <>
       <header>
         <img src="./icon.svg" alt="" width="28" height="28" />
-        <strong>Maint+</strong>
+        <div className="title">
+          <strong>Maint+</strong>
+          <small>v{VERSION}</small>
+        </div>
         {open.length > 0 && (
           <select aria-label="Building" value={open.some((b) => b.id === selected) ? selected : ALL} onChange={(e) => select(e.target.value)}>
             <option value={ALL}>All buildings</option>
@@ -85,7 +88,7 @@ export function App() {
   return (
     <>
       {!online && <div className="banner">You're offline. Reports are saved and sent later.</div>}
-      {(!profile || profile.mustChangePassword) && <div className="menu-holder"><Menu /></div>}
+      {(!profile || profile.mustChangePassword) && <><small className="version-corner">v{VERSION}</small><div className="menu-holder"><Menu /></div></>}
       {loading ? (
         <p className="muted empty">Loading…</p>
       ) : !profile ? (
