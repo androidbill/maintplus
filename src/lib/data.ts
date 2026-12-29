@@ -16,7 +16,7 @@ import { toDataUrl } from './util'
 import { isClosed, STATUSES, type Activity, type AppConfig, type Issue, type Photo, type Profile, type Status } from '../types'
 
 export const DEFAULT_CONFIG: AppConfig = {
-  locations: ['Lobby', 'Hallway', 'Stairwell', 'Elevator', 'Restroom', 'Office', 'Kitchen / Break room', 'Parking', 'Exterior', 'Roof', 'Basement', 'Other'],
+  locations: ['Lobby', 'Hallway', 'Stairwell', 'Elevator', 'Restroom', 'Room', 'Office', 'Kitchen / Break room', 'Parking', 'Exterior', 'Roof', 'Basement', 'Other'],
   categories: ['Flooring', 'Plumbing / Bathroom', 'Electrical', 'Lighting', 'Doors / Locks', 'Walls / Ceiling', 'Windows', 'Heating / Cooling', 'Cleaning', 'Safety hazard', 'Pest', 'Other'],
 }
 

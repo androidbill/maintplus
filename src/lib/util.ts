@@ -11,7 +11,7 @@ export const isOverdue = (issue: Issue) =>
 
 /** "Office · Room 204 · by the window" */
 export const place = (i: Issue) =>
-  [i.location, i.room && (/^\d/.test(i.room) ? `Room ${i.room}` : i.room), i.locationDetail].filter(Boolean).join(' · ')
+  [i.location === 'Room' && /^\d/.test(i.room ?? '') ? '' : i.location, i.room && (/^\d/.test(i.room) ? `Room ${i.room}` : i.room), i.locationDetail].filter(Boolean).join(' · ')
 
 export const errorMessage = (error: unknown) => {
   const code = (error as { code?: string }).code ?? ''
