@@ -1,18 +1,23 @@
 import type { Timestamp } from 'firebase/firestore'
 
 export const STATUSES = {
-  open: 'Open',
+  open: 'New',
   in_progress: 'In progress',
+  ordered_parts: 'Parts ordered',
+  waiting_repairman: 'Waiting on repairman',
+  waiting_approval: 'Waiting on approval',
+  scheduled: 'Scheduled',
   on_hold: 'On hold',
-  done: 'Done',
+  done: 'Fixed',
   wont_fix: "Won't fix",
+  duplicate: 'Duplicate',
 } as const
 export type Status = keyof typeof STATUSES
 
 export const PRIORITIES = { low: 'Low', normal: 'Normal', high: 'High', urgent: 'Urgent' } as const
 export type Priority = keyof typeof PRIORITIES
 
-export const isClosed = (status: Status) => status === 'done' || status === 'wont_fix'
+export const isClosed = (status: Status) => status === 'done' || status === 'wont_fix' || status === 'duplicate'
 
 /** A JPEG data URL; `entry` is 'report' or the history entry it belongs to. */
 export interface Photo { id: string; data: string; entry: string }
@@ -39,6 +44,11 @@ export interface Issue {
   createdAt: Timestamp | null
   updatedAt: Timestamp | null
   completedAt: Timestamp | null
+  vendor: string
+  parts: string
+  cost: number | null
+  /** Deleted issues are hidden, never erased, so the history stays complete. */
+  deleted: boolean
 }
 
 export interface Activity {
@@ -63,7 +73,10 @@ export interface Profile {
   mustChangePassword: boolean
 }
 
-export interface AppConfig { locations: string[]; categories: string[] }
+export interface AppConfig { locations: string[]; categories: string[]; defaultAssignee: string }
+
+/** Who issues can be assigned to. Readable by everyone signed in. */
+export interface Member { id: string; name: string }
 
 declare global {
   /** Set at build time; see vite.config.ts. */

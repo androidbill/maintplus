@@ -85,7 +85,7 @@ describe('accounts', () => {
 const report = (uid: string, extra = {}) => ({
   title: 'Leak', description: 'Leaking tap', buildingId: 'hq', buildingName: 'HQ', category: 'Plumbing', location: 'Restroom', room: '204',
   locationDetail: '', priority: 'normal', status: 'open', thumb: '', photoCount: 1, reportedBy: uid, reportedByName: uid,
-  assignedTo: null, assignedToName: null, dueDate: null, createdAt: serverTimestamp(), updatedAt: serverTimestamp(),
+  assignedTo: 'kim', assignedToName: 'kim', dueDate: null, vendor: '', parts: '', cost: null, deleted: false, createdAt: serverTimestamp(), updatedAt: serverTimestamp(),
   completedAt: null, ...extra,
 })
 const photo = (uid: string, data = 'data:image/jpeg;base64,' + 'A'.repeat(400_000)) => ({ data, entry: 'report', by: uid })
@@ -110,6 +110,8 @@ describe('reporting', () => {
     await assertFails(submit('sam', 'c', { status: 'done' }))
     await assertFails(submit('sam', 'd', { buildingId: 'nowhere' }))
     await assertFails(submit('gone', 'e'))
+    await assertFails(submit('sam', 'f', { assignedTo: null }))
+    await assertFails(submit('sam', 'g', { assignedTo: 'nobody' }))
     await assertFails(getDoc(doc(db('stranger'), 'issues', 'one')))
   })
   it('rejects oversized, fake or orphaned photos', async () => {
@@ -121,12 +123,36 @@ describe('reporting', () => {
   })
 })
 
+describe('working an issue', () => {
+  it('lets the reporter correct or withdraw it only while new', async () => {
+    await assertSucceeds(submit('sam', 'two'))
+    await assertSucceeds(change('sam', 'issues/two', { title: 'Better title' }))
+    await assertFails(change('sam', 'issues/two', { status: 'done' }))
+    await assertFails(change('sam', 'issues/two', { assignedTo: 'sam' }))
+    await assertSucceeds(change('sam', 'issues/two', { deleted: true }))
+  })
+  it('lets the assignee run the work order, and the reporter reopen', async () => {
+    await assertSucceeds(submit('sam', 'three'))
+    await assertSucceeds(change('kim', 'issues/three', { status: 'ordered_parts', parts: 'valve', cost: 12.5, vendor: 'Joe' }))
+    await assertFails(change('sam', 'issues/three', { title: 'too late' }))
+    await assertFails(change('sam', 'issues/three', { deleted: true }))
+    await assertFails(change('kim', 'issues/three', { reportedBy: 'kim' }))
+    await assertSucceeds(change('kim', 'issues/three', { status: 'done', completedAt: serverTimestamp() }))
+    await assertSucceeds(change('sam', 'issues/three', { status: 'open', completedAt: null }))
+    await assertSucceeds(change('kim', 'issues/three', { deleted: true }))
+    await assertSucceeds(change('kim', 'issues/three', { deleted: false }))
+    await assertSucceeds(change('kim', 'issues/three', { assignedTo: 'sam', assignedToName: 'sam' }))
+    await assertFails(change('kim', 'issues/three', { status: 'done' }))
+    await assertFails(deleteDoc(doc(db('boss'), 'issues', 'three')))
+  })
+})
+
 describe('audit', () => {
   it('lets assignees change status, admins assign, all logged', async () => {
-    await assertFails(change('kim', 'issues/one', { status: 'done' }))
+    await assertFails(change('sam', 'issues/one', { status: 'done' }))
     await assertSucceeds(change('boss', 'issues/one', { assignedTo: 'kim', assignedToName: 'kim' }))
     await assertSucceeds(change('kim', 'issues/one', { status: 'done', completedAt: serverTimestamp() }))
-    await assertFails(change('kim', 'issues/one', { priority: 'urgent' }))
+    await assertFails(change('sam', 'issues/one', { priority: 'urgent' }))
     await assertFails(change('boss', 'issues/one', { reportedBy: 'kim' }))
     await assertFails(updateDoc(doc(db('boss'), 'issues', 'one'), { status: 'open' }))
   })

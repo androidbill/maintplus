@@ -13,10 +13,11 @@ import {
 import { auditedChange, record } from './audit'
 import { db } from './firebase'
 import { toDataUrl } from './util'
-import { isClosed, STATUSES, type Activity, type AppConfig, type Issue, type Photo, type Profile, type Status } from '../types'
+import { isClosed, STATUSES, type Activity, type AppConfig, type Issue, type Member, type Photo, type Profile, type Status } from '../types'
 
 export const DEFAULT_CONFIG: AppConfig = {
   locations: ['Room', 'Lobby', 'Hallway', 'Stairwell', 'Elevator', 'Restroom', 'Office', 'Kitchen / Break room', 'Parking', 'Exterior', 'Roof', 'Basement', 'Other'],
+  defaultAssignee: '',
   categories: ['Flooring', 'Plumbing / Bathroom', 'Electrical', 'Lighting', 'Doors / Locks', 'Walls / Ceiling', 'Windows', 'Heating / Cooling', 'Cleaning', 'Safety hazard', 'Pest', 'Other'],
 }
 
@@ -35,7 +36,20 @@ export function useConfig() {
   return config
 }
 
-const toIssue = (id: string, data: object) => ({ id, ...data }) as Issue
+const toIssue = (id: string, data: object) =>
+  ({ id, vendor: '', parts: '', cost: null, deleted: false, ...data }) as Issue
+
+export function useTeam() {
+  const [team, setTeam] = useState<{ members: Member[]; loaded: boolean }>({ members: [], loaded: false })
+  useEffect(
+    () =>
+      onSnapshot(doc(db, 'config', 'team'), (snap) =>
+        setTeam({ members: (snap.data()?.members ?? []) as Member[], loaded: true }),
+      ),
+    [],
+  )
+  return team
+}
 
 export function useIssues() {
   const [state, setState] = useState<{ issues: Issue[]; loading: boolean; error: string }>({
@@ -96,25 +110,37 @@ export async function addPhotos(batch: WriteBatch, issueId: string, uid: string,
 }
 
 export type IssueChanges = Partial<
-  Pick<Issue, 'status' | 'priority' | 'category' | 'location' | 'assignedTo' | 'assignedToName' | 'dueDate'>
+  Pick<Issue, 'title' | 'description' | 'status' | 'priority' | 'category' | 'location' | 'room' | 'locationDetail' |
+    'assignedTo' | 'assignedToName' | 'dueDate' | 'vendor' | 'parts' | 'cost' | 'deleted'>
 >
 
 /** Updates an issue and records what changed, in its history and in the audit log. */
-export function changeIssue(issue: Issue, me: Profile, changes: IssueChanges, summary: string) {
+export async function changeIssue(
+  issue: Issue,
+  me: Profile,
+  changes: IssueChanges,
+  summary: string,
+  { note = '', photos = [] as Blob[], action = 'issue_changed' } = {},
+) {
   const update: Record<string, unknown> = { ...changes, updatedAt: serverTimestamp() }
   if (changes.status) {
     update.completedAt = isClosed(changes.status) ? serverTimestamp() : null
   }
-  return auditedChange(doc(db, 'issues', issue.id), update, me, 'issue_changed', `${issue.title}: ${summary}`, (tx, auditId) =>
-    tx.set(doc(collection(db, 'issues', issue.id, 'activity')), {
+  const entry = doc(collection(db, 'issues', issue.id, 'activity'))
+  const encoded = await Promise.all(photos.map(toDataUrl))
+  await auditedChange(doc(db, 'issues', issue.id), update, me, action, `${issue.title}: ${summary}`.slice(0, 500), (tx, auditId) => {
+    encoded.forEach((data, index) =>
+      tx.set(doc(db, 'issues', issue.id, 'photos', `${entry.id}-${index}`), { data, entry: entry.id, by: me.uid }),
+    )
+    tx.set(entry, {
       type: 'change',
-      text: summary,
+      text: [summary, note].filter(Boolean).join('\n').slice(0, 4000),
       by: me.uid,
       byName: me.name,
       at: serverTimestamp(),
       auditId,
-    }),
-  )
+    })
+  })
 }
 
 export const statusSummary = (from: Status, to: Status) => `Status: ${STATUSES[from]} → ${STATUSES[to]}`

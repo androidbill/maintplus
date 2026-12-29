@@ -61,11 +61,11 @@ export const toDataUrl = (blob: Blob) =>
 export const thumbnail = async (photo: Blob) => toDataUrl(await toJpeg(photo, 160, 0.6))
 
 export function downloadCsv(issues: Issue[]) {
-  const header = ['Reported', 'Title', 'Description', 'Category', 'Building', 'Location', 'Room', 'Where exactly', 'Priority', 'Status', 'Reported by', 'Assigned to', 'Due', 'Completed', 'Photos']
+  const header = ['Reported', 'Title', 'Description', 'Category', 'Building', 'Location', 'Room', 'Where exactly', 'Priority', 'Status', 'Reported by', 'Assigned to', 'Due', 'Completed', 'Photos', 'Vendor', 'Parts', 'Cost']
   const rows = issues.map((i) => [
     formatDate(i.createdAt), i.title, i.description, i.category, i.buildingName ?? '', i.location, i.room ?? '', i.locationDetail,
     PRIORITIES[i.priority], STATUSES[i.status], i.reportedByName, i.assignedToName ?? '',
-    i.dueDate ?? '', formatDate(i.completedAt), String(i.photoCount),
+    i.dueDate ?? '', formatDate(i.completedAt), String(i.photoCount), i.vendor ?? '', i.parts ?? '', i.cost == null ? '' : String(i.cost),
   ])
   saveCsv([header, ...rows], 'maintenance')
 }

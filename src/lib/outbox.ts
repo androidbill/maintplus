@@ -23,6 +23,8 @@ export interface Draft {
   room: string
   locationDetail: string
   priority: Priority
+  assignedTo: string
+  assignedToName: string
   photos: Blob[]
   savedAt: number
   error?: string
@@ -74,18 +76,22 @@ async function send(draft: Draft) {
     photoCount: draft.photos.length,
     reportedBy: draft.personId,
     reportedByName: draft.byName,
-    assignedTo: null,
-    assignedToName: null,
+    assignedTo: draft.assignedTo,
+    assignedToName: draft.assignedToName,
+    vendor: '',
+    parts: '',
+    cost: null,
+    deleted: false,
     dueDate: null,
     createdAt: serverTimestamp(),
     updatedAt: serverTimestamp(),
     completedAt: null,
   }
   const auditId = record(batch, target, null, issue, { uid: draft.uid, name: draft.byName },
-    'issue_reported', `Reported "${draft.title}" at ${draft.buildingName}`)
+    'issue_reported', `Reported "${draft.title}" at ${draft.buildingName}, assigned to ${draft.assignedToName}`)
   batch.set(doc(collection(db, 'issues', draft.id, 'activity')), {
     type: 'created',
-    text: 'Reported the issue',
+    text: `Reported the issue and assigned it to ${draft.assignedToName}`,
     by: draft.uid,
     byName: draft.byName,
     at: serverTimestamp(),

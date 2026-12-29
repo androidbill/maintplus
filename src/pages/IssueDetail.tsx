@@ -1,12 +1,17 @@
-import { useState, type FormEvent } from 'react'
+import { useEffect, useState, type FormEvent } from 'react'
 import { useNavigate, useParams } from 'react-router-dom'
 import { PhotoPicker, PriorityBadge, StatusBadge } from '../components/ui'
 import { useSession } from '../lib/auth'
 import { useBuildings } from '../lib/buildings'
-import { addComment, changeIssue, statusSummary, useConfig, useIssue, type IssueChanges } from '../lib/data'
-import { useStaff } from '../lib/staff'
+import { addComment, changeIssue, statusSummary, useConfig, useIssue, useTeam, type IssueChanges } from '../lib/data'
 import { errorMessage, formatDate, isOverdue, place } from '../lib/util'
-import { PRIORITIES, STATUSES, type Issue, type Photo, type Priority, type Status } from '../types'
+import { isClosed, PRIORITIES, STATUSES, type Issue, type Photo, type Priority, type Status } from '../types'
+
+/** Size of the stored picture, worked out from its base64 text. */
+const kilobytes = (dataUrl: string) => {
+  const base64 = dataUrl.slice(dataUrl.indexOf(',') + 1)
+  return Math.max(1, Math.round((base64.length * 3) / 4 - (base64.match(/=+$/)?.[0].length ?? 0)) >> 10)
+}
 
 function Gallery({ photos }: { photos: Photo[] }) {
   const [open, setOpen] = useState('')
@@ -14,9 +19,12 @@ function Gallery({ photos }: { photos: Photo[] }) {
     <>
       <div className="thumbs">
         {photos.map((p) => (
-          <button type="button" key={p.id} className="thumb photo" onClick={() => setOpen(p.data)}>
-            <img src={p.data} alt="Issue photo" />
-          </button>
+          <figure key={p.id}>
+            <button type="button" className="thumb photo" onClick={() => setOpen(p.data)}>
+              <img src={p.data} alt="Issue photo" />
+            </button>
+            <figcaption>{kilobytes(p.data)} KB</figcaption>
+          </figure>
         ))}
       </div>
       {open && (
@@ -28,76 +36,192 @@ function Gallery({ photos }: { photos: Photo[] }) {
   )
 }
 
-function Manage({ issue }: { issue: Issue }) {
-  const me = useSession().profile!
-  const admin = me.role === 'admin'
-  const config = useConfig()
-  const staff = useStaff(admin)
+/** Runs a change to an issue, with a busy flag and an error message. */
+function useSave() {
+  const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
-  const people = staff.filter((s) => !s.replaced)
-
-  const save = (changes: IssueChanges, summary: string) => {
+  async function save(action: () => Promise<unknown>) {
+    if (!navigator.onLine) {
+      setError('Changing an issue needs a connection.')
+      return false
+    }
+    setBusy(true)
     setError('')
-    if (!navigator.onLine) return setError('Changing an issue needs a connection.')
-    changeIssue(issue, me, changes, summary).catch((e) => setError(errorMessage(e)))
+    try {
+      await action()
+      return true
+    } catch (e) {
+      setError(errorMessage(e))
+      return false
+    } finally {
+      setBusy(false)
+    }
   }
-  const statuses = (Object.keys(STATUSES) as Status[]).filter((s) => admin || s !== 'wont_fix')
-  // Keep the current value selectable even if it has been removed from Settings.
-  const withCurrent = (list: string[], current: string) => (list.includes(current) ? list : [current, ...list])
+  return { busy, error, save }
+}
+
+const fields = (issue: Issue) => ({
+  status: issue.status,
+  assignedTo: issue.assignedTo ?? '',
+  priority: issue.priority,
+  dueDate: issue.dueDate ?? '',
+  vendor: issue.vendor,
+  parts: issue.parts,
+  cost: issue.cost == null ? '' : String(issue.cost),
+})
+
+function WorkOrder({ issue }: { issue: Issue }) {
+  const me = useSession().profile!
+  const { members } = useTeam()
+  const [form, setForm] = useState(() => fields(issue))
+  const [note, setNote] = useState('')
+  const [photos, setPhotos] = useState<Blob[]>([])
+  const [saved, setSaved] = useState(false)
+  const { busy, error, save } = useSave()
+  const current = JSON.stringify(fields(issue))
+  // Pick up changes made elsewhere.
+  useEffect(() => setForm(JSON.parse(current)), [current])
+
+  const set = (key: keyof typeof form, value: string) => {
+    setSaved(false)
+    setForm((f) => ({ ...f, [key]: value }))
+  }
+  const dirty = JSON.stringify(form) !== current || note.trim() !== '' || photos.length > 0
+
+  function apply(override: Partial<typeof form> = {}) {
+    const next = { ...form, ...override }
+    const changes: IssueChanges = {}
+    const lines: string[] = []
+    if (next.status !== issue.status) {
+      changes.status = next.status
+      lines.push(statusSummary(issue.status, next.status))
+    }
+    if (next.assignedTo !== (issue.assignedTo ?? '')) {
+      const person = members.find((m) => m.id === next.assignedTo)
+      if (person) {
+        changes.assignedTo = person.id
+        changes.assignedToName = person.name
+        lines.push(`Assigned to ${person.name}`)
+      }
+    }
+    if (next.priority !== issue.priority) {
+      changes.priority = next.priority
+      lines.push(`Priority: ${PRIORITIES[next.priority]}`)
+    }
+    if (next.dueDate !== (issue.dueDate ?? '')) {
+      changes.dueDate = next.dueDate || null
+      lines.push(next.dueDate ? `Due date: ${next.dueDate}` : 'Removed due date')
+    }
+    if (next.vendor.trim() !== issue.vendor) {
+      changes.vendor = next.vendor.trim()
+      lines.push(`Repairman / vendor: ${changes.vendor || 'cleared'}`)
+    }
+    if (next.parts.trim() !== issue.parts) {
+      changes.parts = next.parts.trim()
+      lines.push(`Parts: ${changes.parts || 'cleared'}`)
+    }
+    const cost = next.cost === '' ? null : Number(next.cost)
+    if (cost !== issue.cost) {
+      changes.cost = cost
+      lines.push(cost == null ? 'Cleared cost' : `Cost: $${cost.toFixed(2)}`)
+    }
+    void save(async () => {
+      await changeIssue(issue, me, changes, lines.join('; ') || 'Update', { note: note.trim(), photos })
+      setNote('')
+      setPhotos([])
+      setSaved(true)
+    })
+  }
+
+  const assignees = members.some((m) => m.id === issue.assignedTo) || !issue.assignedTo
+    ? members
+    : [{ id: issue.assignedTo, name: issue.assignedToName ?? 'Former user' }, ...members]
 
   return (
-    <section className="card no-print">
-      <h3>Manage</h3>
-      <label>
-        Status
-        <select value={issue.status} onChange={(e) => save({ status: e.target.value as Status }, statusSummary(issue.status, e.target.value as Status))}>
-          {statuses.map((s) => <option key={s} value={s}>{STATUSES[s]}</option>)}
-        </select>
-      </label>
-      {admin && (
-        <>
-          <label>
-            Assigned to
-            <select
-              value={issue.assignedTo ?? ''}
-              onChange={(e) => {
-                const person = people.find((s) => s.personId === e.target.value)
-                save(
-                  { assignedTo: person?.personId ?? null, assignedToName: person?.name ?? null },
-                  person ? `Assigned to ${person.name}` : 'Removed assignment',
-                )
-              }}
-            >
-              <option value="">Nobody</option>
-              {people.filter((s) => s.active || s.personId === issue.assignedTo).map((s) => <option key={s.uid} value={s.personId}>{s.name}</option>)}
-            </select>
-          </label>
-          <label>
-            Priority
-            <select value={issue.priority} onChange={(e) => save({ priority: e.target.value as Priority }, `Priority: ${PRIORITIES[e.target.value as Priority]}`)}>
-              {Object.entries(PRIORITIES).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
-            </select>
-          </label>
-          <label>
-            Due date
-            <input type="date" value={issue.dueDate ?? ''} onChange={(e) => save({ dueDate: e.target.value || null }, e.target.value ? `Due date: ${e.target.value}` : 'Removed due date')} />
-          </label>
-          <label>
-            Location
-            <select value={issue.location} onChange={(e) => save({ location: e.target.value }, `Location: ${e.target.value}`)}>
-              {withCurrent(config.locations, issue.location).map((l) => <option key={l}>{l}</option>)}
-            </select>
-          </label>
-          <label>
-            Category
-            <select value={issue.category} onChange={(e) => save({ category: e.target.value }, `Category: ${e.target.value}`)}>
-              {withCurrent(config.categories, issue.category).map((c) => <option key={c}>{c}</option>)}
-            </select>
-          </label>
-        </>
+    <form className="card no-print" onSubmit={(e) => { e.preventDefault(); apply() }}>
+      <h3>Work order</h3>
+      {!isClosed(issue.status) && (
+        <div className="quick">
+          {issue.status === 'open' && <button type="button" className="secondary" disabled={busy} onClick={() => apply({ status: 'in_progress' })}>▶ Start work</button>}
+          <button type="button" className="success" disabled={busy} onClick={() => apply({ status: 'done' })}>✓ Mark fixed</button>
+        </div>
       )}
+      <fieldset>
+        <legend>Status</legend>
+        <div className="chips">
+          {(Object.keys(STATUSES) as Status[]).map((s) => (
+            <button type="button" key={s} className={`chip ${form.status === s ? `selected status-${s}` : ''}`} aria-pressed={form.status === s} onClick={() => set('status', s)}>
+              {STATUSES[s]}
+            </button>
+          ))}
+        </div>
+      </fieldset>
+      <div className="grid">
+        <label>
+          Assigned to
+          <select required value={form.assignedTo} onChange={(e) => set('assignedTo', e.target.value)}>
+            <option value="" disabled>Choose…</option>
+            {assignees.map((m) => <option key={m.id} value={m.id}>{m.name}</option>)}
+          </select>
+        </label>
+        <label>
+          Priority
+          <select value={form.priority} onChange={(e) => set('priority', e.target.value as Priority)}>
+            {Object.entries(PRIORITIES).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
+          </select>
+        </label>
+        <label>Due / expected date<input type="date" value={form.dueDate} onChange={(e) => set('dueDate', e.target.value)} /></label>
+        <label>Cost ($)<input type="number" min="0" step="0.01" inputMode="decimal" value={form.cost} onChange={(e) => set('cost', e.target.value)} /></label>
+      </div>
+      <label>Repairman / vendor<input maxLength={120} value={form.vendor} onChange={(e) => set('vendor', e.target.value)} placeholder="Name and phone number" /></label>
+      <label>Parts<input maxLength={200} value={form.parts} onChange={(e) => set('parts', e.target.value)} placeholder="What was ordered, order number" /></label>
+      <label>Note (optional)<textarea rows={2} maxLength={3000} value={note} onChange={(e) => { setSaved(false); setNote(e.target.value) }} placeholder="What you did or what happens next" /></label>
+      <PhotoPicker photos={photos} onChange={setPhotos} />
       {error && <p className="error">{error}</p>}
-    </section>
+      {saved && !dirty && <p className="notice">✓ Saved.</p>}
+      <button className="wide" disabled={busy || !dirty}>{busy ? 'Saving…' : 'Save update'}</button>
+    </form>
+  )
+}
+
+function EditReport({ issue, onClose }: { issue: Issue; onClose: () => void }) {
+  const me = useSession().profile!
+  const config = useConfig()
+  const [form, setForm] = useState({
+    title: issue.title, description: issue.description, category: issue.category,
+    location: issue.location, room: issue.room ?? '', locationDetail: issue.locationDetail,
+  })
+  const { busy, error, save } = useSave()
+  const set = (key: keyof typeof form, value: string) => setForm((f) => ({ ...f, [key]: value }))
+  // Keep the current value selectable even if it has been removed from the lists.
+  const withCurrent = (list: string[], value: string) => (list.includes(value) ? list : [value, ...list])
+
+  async function submit(event: FormEvent) {
+    event.preventDefault()
+    const changes: IssueChanges = {}
+    for (const key of Object.keys(form) as (keyof typeof form)[]) {
+      if (form[key].trim() !== (issue[key] ?? '')) changes[key] = form[key].trim()
+    }
+    const names = Object.keys(changes).join(', ')
+    if (!names) return onClose()
+    if (await save(() => changeIssue(issue, me, changes, `Edited ${names}`, { action: 'issue_edited' }))) onClose()
+  }
+
+  return (
+    <form className="card no-print" onSubmit={submit}>
+      <h3>Edit report</h3>
+      <label>Title<input required maxLength={120} value={form.title} onChange={(e) => set('title', e.target.value)} /></label>
+      <label>Description<textarea required rows={4} maxLength={4000} value={form.description} onChange={(e) => set('description', e.target.value)} /></label>
+      <label>Location<select value={form.location} onChange={(e) => set('location', e.target.value)}>{withCurrent(config.locations, form.location).map((l) => <option key={l}>{l}</option>)}</select></label>
+      <label>Room number or name<input maxLength={60} value={form.room} onChange={(e) => set('room', e.target.value)} /></label>
+      <label>Where exactly?<input maxLength={120} value={form.locationDetail} onChange={(e) => set('locationDetail', e.target.value)} /></label>
+      <label>Category<select value={form.category} onChange={(e) => set('category', e.target.value)}>{withCurrent(config.categories, form.category).map((c) => <option key={c}>{c}</option>)}</select></label>
+      {error && <p className="error">{error}</p>}
+      <div className="row">
+        <button disabled={busy}>Save</button>
+        <button type="button" className="secondary" onClick={onClose}>Cancel</button>
+      </div>
+    </form>
   )
 }
 
@@ -129,13 +253,11 @@ function CommentForm({ issue }: { issue: Issue }) {
 
   return (
     <form className="card no-print" onSubmit={submit}>
-      <label>
-        Add an update
-        <textarea rows={2} maxLength={4000} value={text} onChange={(e) => setText(e.target.value)} placeholder="Note, progress, or what was fixed" />
-      </label>
+      <h3>Add a note</h3>
+      <label>Note<textarea rows={2} maxLength={4000} value={text} onChange={(e) => setText(e.target.value)} placeholder="Extra information or a question" /></label>
       <PhotoPicker photos={photos} onChange={setPhotos} />
       {error && <p className="error">{error}</p>}
-      <button disabled={busy || (!text.trim() && !photos.length)}>{busy ? 'Sending…' : 'Post update'}</button>
+      <button className="wide" disabled={busy || (!text.trim() && !photos.length)}>{busy ? 'Sending…' : 'Post note'}</button>
     </form>
   )
 }
@@ -146,15 +268,30 @@ export function IssueDetail() {
   const me = useSession().profile!
   const { issue, activity, photos } = useIssue(id)
   const { buildings } = useBuildings()
+  const [editing, setEditing] = useState(false)
+  const { busy, error, save } = useSave()
 
-  if (issue === undefined) return <p className="muted">Loading…</p>
-  if (issue === null) return <p className="muted">Issue not found.</p>
-  const canManage = me.role === 'admin' || issue.assignedTo === me.personId
+  if (issue === undefined) return <p className="muted empty">Loading…</p>
+  if (issue === null || (issue.deleted && me.role !== 'admin' && issue.assignedTo !== me.personId)) {
+    return <p className="muted empty">This issue isn't available.</p>
+  }
+
+  const works = me.role === 'admin' || issue.assignedTo === me.personId
+  const reported = issue.reportedBy === me.personId
+  const canEdit = !issue.deleted && (works || (reported && issue.status === 'open'))
+  const remove = (deleted: boolean) =>
+    save(() => changeIssue(issue, me, { deleted }, deleted ? 'Deleted the issue' : 'Restored the issue', { action: deleted ? 'issue_deleted' : 'issue_restored' }))
 
   return (
     <>
       <button className="link no-print" onClick={() => navigate(-1)}>← Back</button>
-      <section className="card">
+      {issue.deleted && (
+        <div className="notice warn">
+          This issue was deleted.
+          <button className="secondary" disabled={busy} onClick={() => remove(false)}>Restore</button>
+        </div>
+      )}
+      <section className={`card accent priority-edge-${issue.priority}`}>
         <div className="badges">
           <StatusBadge status={issue.status} />
           <PriorityBadge priority={issue.priority} />
@@ -170,12 +307,30 @@ export function IssueDetail() {
           <dt>Reported</dt><dd>{issue.reportedByName}, {formatDate(issue.createdAt)}</dd>
           <dt>Assigned to</dt><dd>{issue.assignedToName ?? 'Nobody yet'}</dd>
           {issue.dueDate && <><dt>Due</dt><dd>{issue.dueDate}</dd></>}
+          {issue.vendor && <><dt>Vendor</dt><dd>{issue.vendor}</dd></>}
+          {issue.parts && <><dt>Parts</dt><dd>{issue.parts}</dd></>}
+          {issue.cost != null && <><dt>Cost</dt><dd>${issue.cost.toFixed(2)}</dd></>}
           {issue.completedAt && <><dt>Closed</dt><dd>{formatDate(issue.completedAt)}</dd></>}
         </dl>
+        <div className="row no-print">
+          {canEdit && <button className="secondary" onClick={() => setEditing(!editing)}>Edit report</button>}
+          {canEdit && (
+            <button className="danger" disabled={busy} onClick={() => confirm('Delete this issue? An admin can restore it.') && remove(true)}>
+              Delete
+            </button>
+          )}
+          {!issue.deleted && !works && reported && isClosed(issue.status) && (
+            <button className="secondary" disabled={busy} onClick={() => save(() => changeIssue(issue, me, { status: 'open' }, 'Reopened: still not fixed', { action: 'issue_reopened' }))}>
+              Still broken? Reopen
+            </button>
+          )}
+        </div>
+        {error && <p className="error">{error}</p>}
       </section>
-      {canManage && <Manage issue={issue} />}
+      {editing && canEdit && <EditReport issue={issue} onClose={() => setEditing(false)} />}
+      {works && !issue.deleted && <WorkOrder issue={issue} />}
       <section className="card">
-        <h3>History</h3>
+        <h3>Timeline</h3>
         <ul className="history">
           {activity.map((a) => (
             <li key={a.id} className={a.type}>
@@ -186,7 +341,7 @@ export function IssueDetail() {
           ))}
         </ul>
       </section>
-      <CommentForm issue={issue} />
+      {!issue.deleted && <CommentForm issue={issue} />}
     </>
   )
 }

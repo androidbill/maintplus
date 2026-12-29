@@ -6,7 +6,7 @@ import { auth, db } from '../lib/firebase'
 import { MIN_PASSWORD } from '../lib/accounts'
 import { auditedChange } from '../lib/audit'
 import { useBuildings, type Building } from '../lib/buildings'
-import { useConfig } from '../lib/data'
+import { useConfig, useTeam } from '../lib/data'
 import { changePassword } from '../lib/password'
 import { errorMessage } from '../lib/util'
 
@@ -126,21 +126,22 @@ function Buildings() {
 function Lists() {
   const me = useSession().profile!
   const config = useConfig()
-  const [form, setForm] = useState({ locations: '', categories: '' })
+  const team = useTeam()
+  const [form, setForm] = useState({ locations: '', categories: '', defaultAssignee: '' })
   const [message, setMessage] = useState('')
   useEffect(() => {
-    setForm({ locations: config.locations.join('\n'), categories: config.categories.join('\n') })
+    setForm({ locations: config.locations.join('\n'), categories: config.categories.join('\n'), defaultAssignee: config.defaultAssignee })
   }, [config])
 
   const lines = (value: string) => [...new Set(value.split('\n').map((l) => l.trim()).filter(Boolean))]
 
   async function submit(event: FormEvent) {
     event.preventDefault()
-    const next = { locations: lines(form.locations), categories: lines(form.categories) }
+    const next = { locations: lines(form.locations), categories: lines(form.categories), defaultAssignee: form.defaultAssignee }
     if (!next.locations.length || !next.categories.length) return setMessage('Keep at least one location and category.')
     setMessage('Saving…')
     try {
-      await auditedChange(doc(db, 'config', 'app'), next, me, 'settings_changed', 'Changed locations or categories')
+      await auditedChange(doc(db, 'config', 'app'), next, me, 'settings_changed', 'Changed locations, categories or the default assignee')
       setMessage('Saved.')
     } catch (e) {
       setMessage(errorMessage(e))
@@ -149,11 +150,18 @@ function Lists() {
 
   return (
     <form className="card" onSubmit={submit}>
-      <h3>Locations and categories</h3>
+      <h3>Reporting defaults</h3>
+      <label>
+        Assign new issues to
+        <select value={form.defaultAssignee} onChange={(e) => setForm({ ...form, defaultAssignee: e.target.value })}>
+          <option value="">Reporter chooses</option>
+          {team.members.map((m) => <option key={m.id} value={m.id}>{m.name}</option>)}
+        </select>
+      </label>
       <label>Locations (one per line)<textarea rows={8} value={form.locations} onChange={(e) => setForm({ ...form, locations: e.target.value })} /></label>
       <label>Categories (one per line)<textarea rows={8} value={form.categories} onChange={(e) => setForm({ ...form, categories: e.target.value })} /></label>
       {message && <p className="muted">{message}</p>}
-      <button>Save lists</button>
+      <button>Save defaults</button>
     </form>
   )
 }
@@ -172,6 +180,13 @@ export function Account({ unsent }: { unsent: number }) {
           Sign out
         </button>
       </section>
+      {window.Notification && Notification.permission === 'default' && (
+        <section className="card">
+          <h3>Task alerts</h3>
+          <p className="muted">Get a notification when work is assigned to you while Maint+ is open.</p>
+          <button onClick={(e) => { const button = e.currentTarget; void Notification.requestPermission().then(() => button.closest('section')?.remove()) }}>Turn on alerts</button>
+        </section>
+      )}
       <PasswordForm />
       {me.role === 'admin' && <><Buildings /><Lists /></>}
     </>

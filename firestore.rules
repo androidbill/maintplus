@@ -22,6 +22,8 @@ service cloud.firestore {
         && entry.before == (resource == null ? null : resource.data);
     }
 
+    function changed() { return request.resource.data.diff(resource.data).affectedKeys(); }
+
     // Append-only. Nobody can edit or delete it through the app.
     match /audit/{entryId} {
       allow read: if admin();
@@ -111,11 +113,17 @@ service cloud.firestore {
              'title', 'description', 'buildingId', 'buildingName', 'category', 'location', 'room',
              'locationDetail', 'priority', 'status', 'thumb', 'photoCount', 'reportedBy',
              'reportedByName', 'assignedTo', 'assignedToName', 'dueDate', 'createdAt', 'updatedAt',
-             'completedAt', 'auditId'])
+             'completedAt', 'vendor', 'parts', 'cost', 'deleted', 'auditId'])
         && request.resource.data.reportedBy == person()
         && request.resource.data.reportedByName == me().name
         && request.resource.data.status == 'open'
-        && request.resource.data.assignedTo == null
+        && request.resource.data.assignedTo is string
+        && request.resource.data.assignedToName is string
+        && exists(/databases/$(database)/documents/users/$(request.resource.data.assignedTo))
+        && request.resource.data.vendor == ''
+        && request.resource.data.parts == ''
+        && request.resource.data.cost == null
+        && request.resource.data.deleted == false
         && request.resource.data.dueDate == null
         && request.resource.data.completedAt == null
         && request.resource.data.createdAt == request.time
@@ -139,11 +147,22 @@ service cloud.firestore {
         && !request.resource.data.diff(resource.data).affectedKeys()
              .hasAny(['reportedBy', 'reportedByName', 'createdAt']);
 
-      // A staff member assigned to the issue can move its status.
+      // Whoever it's assigned to can work it: update, hand over, fix, delete or restore.
       allow update: if active() && resource.data.assignedTo == person() && audited('issues/' + issueId)
-        && request.resource.data.diff(resource.data).affectedKeys()
-             .hasOnly(['status', 'updatedAt', 'completedAt', 'auditId'])
-        && request.resource.data.status in ['open', 'in_progress', 'on_hold', 'done'];
+        && changed().hasOnly(['title', 'description', 'category', 'location', 'room', 'locationDetail',
+             'priority', 'status', 'assignedTo', 'assignedToName', 'dueDate', 'vendor', 'parts', 'cost',
+             'deleted', 'updatedAt', 'completedAt', 'auditId'])
+        && request.resource.data.assignedTo is string;
+
+      // The reporter can correct or withdraw it while it's still new...
+      allow update: if active() && resource.data.reportedBy == person() && audited('issues/' + issueId)
+        && resource.data.status == 'open' && request.resource.data.status == 'open'
+        && changed().hasOnly(['title', 'description', 'category', 'location', 'room', 'locationDetail',
+             'priority', 'deleted', 'updatedAt', 'auditId']);
+      // ...and reopen it if the fix didn't hold.
+      allow update: if active() && resource.data.reportedBy == person() && audited('issues/' + issueId)
+        && resource.data.status in ['done', 'wont_fix', 'duplicate'] && request.resource.data.status == 'open'
+        && changed().hasOnly(['status', 'completedAt', 'updatedAt', 'auditId']);
 
       // Photos are small JPEGs kept in the database (no paid file storage).
       match /photos/{photoId} {

@@ -3,7 +3,7 @@ import { useNavigate } from 'react-router-dom'
 import { PhotoPicker } from '../components/ui'
 import { useSession } from '../lib/auth'
 import { ALL, useBuildings } from '../lib/buildings'
-import { useConfig } from '../lib/data'
+import { useConfig, useTeam } from '../lib/data'
 import { newIssueId, queueReport } from '../lib/outbox'
 import { errorMessage } from '../lib/util'
 import { PRIORITIES, type Priority } from '../types'
@@ -24,6 +24,9 @@ export function Report() {
   const [category, setCategory] = useState('')
   const [priority, setPriority] = useState<Priority>('normal')
   const [error, setError] = useState('')
+  const team = useTeam()
+  const [picked, setPicked] = useState('')
+  const assignee = team.members.find((m) => m.id === (picked || config.defaultAssignee))
   const [busy, setBusy] = useState(false)
 
   async function submit(event: FormEvent) {
@@ -31,6 +34,7 @@ export function Report() {
     const text = description.trim()
     if (!text) return setError('Describe the problem.')
     if (!buildingId) return setError('Choose a building.')
+    if (!assignee) return setError('Choose who should handle this.')
     setBusy(true)
     try {
       const firstLine = text.split('\n')[0]
@@ -48,6 +52,8 @@ export function Report() {
         room: room.trim(),
         locationDetail: locationDetail.trim(),
         priority,
+        assignedTo: assignee.id,
+        assignedToName: assignee.name,
         photos,
         savedAt: Date.now(),
       })
@@ -107,6 +113,14 @@ export function Report() {
         </div>
         {priority === 'urgent' && <p className="error">If someone could get hurt right now, also call an admin directly.</p>}
       </fieldset>
+      <label>
+        Assign to
+        <select required value={assignee?.id ?? ''} onChange={(e) => setPicked(e.target.value)}>
+          <option value="" disabled>Choose who handles it…</option>
+          {team.members.map((m) => <option key={m.id} value={m.id}>{m.id === me.personId ? `${m.name} (me)` : m.name}</option>)}
+        </select>
+      </label>
+      {team.loaded && !team.members.length && <p className="error">No one can be assigned yet. Ask an admin to open the app once.</p>}
       {error && <p className="error">{error}</p>}
       <button disabled={busy}>{busy ? 'Saving…' : 'Submit report'}</button>
     </form>

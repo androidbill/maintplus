@@ -1,4 +1,5 @@
 import { Link, useLocation, useSearchParams } from 'react-router-dom'
+import { Icon } from '../components/Icon'
 import { PriorityBadge, StatusBadge } from '../components/ui'
 import { useSession } from '../lib/auth'
 import { logEvent } from '../lib/audit'
@@ -13,13 +14,19 @@ const rank = { urgent: 0, high: 1, normal: 2, low: 3 }
 const views: Record<string, { label: string; test: (i: Issue, uid: string) => boolean }> = {
   active: { label: 'To do', test: (i) => !isClosed(i.status) },
   urgent: { label: 'Urgent / high', test: (i) => !isClosed(i.status) && rank[i.priority] < 2 },
+  waiting: { label: 'Waiting', test: (i) => ['ordered_parts', 'waiting_repairman', 'waiting_approval', 'on_hold'].includes(i.status) },
   unassigned: { label: 'Unassigned', test: (i) => !isClosed(i.status) && !i.assignedTo },
   overdue: { label: 'Overdue', test: isOverdue },
   assigned: { label: 'Assigned to me', test: (i, uid) => !isClosed(i.status) && i.assignedTo === uid },
   mine: { label: 'My reports', test: (i, uid) => i.reportedBy === uid },
   closed: { label: 'Closed', test: (i) => isClosed(i.status) },
   all: { label: 'Everything', test: () => true },
+  deleted: { label: 'Deleted', test: (i) => i.deleted },
 }
+
+/** Deleted issues only appear in their own view. */
+const inView = (view: string, i: Issue, uid: string) =>
+  views[view].test(i, uid) && (view === 'deleted') === i.deleted
 
 export function Issues({ drafts }: { drafts: Draft[] }) {
   const me = useSession().profile!
@@ -42,10 +49,11 @@ export function Issues({ drafts }: { drafts: Draft[] }) {
     setParams(next, { replace: true })
   }
 
-  const view = views[get('view')] ? get('view') : 'active'
+  const fallback = issues.some((i) => inView('assigned', i, me.personId)) && !admin ? 'assigned' : 'active'
+  const view = views[get('view')] && (admin || get('view') !== 'deleted') ? get('view') : fallback
   const search = get('q').toLowerCase()
   const shown = issues
-    .filter((i) => views[view].test(i, me.personId))
+    .filter((i) => inView(view, i, me.personId))
     .filter((i) => !get('status') || i.status === get('status'))
     .filter((i) => !get('priority') || i.priority === get('priority'))
     .filter((i) => !get('location') || i.location === get('location'))
@@ -57,7 +65,7 @@ export function Issues({ drafts }: { drafts: Draft[] }) {
     )
   if (view !== 'closed' && view !== 'all') shown.sort((a, b) => rank[a.priority] - rank[b.priority])
 
-  const tiles = admin ? ['active', 'urgent', 'unassigned', 'overdue'] : ['active', 'assigned', 'mine']
+  const tiles = admin ? ['active', 'assigned', 'urgent', 'waiting', 'overdue'] : ['assigned', 'active', 'mine']
   const filter = (key: string, label: string, options: [string, string][]) => (
     <select aria-label={label} value={get(key)} onChange={(e) => set(key, e.target.value)}>
       <option value="">{label}</option>
@@ -85,7 +93,7 @@ export function Issues({ drafts }: { drafts: Draft[] }) {
       <div className="tiles">
         {tiles.map((key) => (
           <button key={key} className={`tile ${view === key ? 'selected' : ''}`} onClick={() => set('view', key)}>
-            <b>{issues.filter((i) => views[key].test(i, me.personId)).length}</b>
+            <b>{issues.filter((i) => inView(key, i, me.personId)).length}</b>
             <span>{views[key].label}</span>
           </button>
         ))}
@@ -94,7 +102,7 @@ export function Issues({ drafts }: { drafts: Draft[] }) {
       <div className="filters">
         <input type="search" aria-label="Search" placeholder="Search…" value={get('q')} onChange={(e) => set('q', e.target.value)} />
         <select aria-label="View" value={view} onChange={(e) => set('view', e.target.value)}>
-          {Object.entries(views).map(([key, v]) => <option key={key} value={key}>{v.label}</option>)}
+          {Object.entries(views).filter(([key]) => admin || key !== 'deleted').map(([key, v]) => <option key={key} value={key}>{v.label}</option>)}
         </select>
         {filter('status', 'Any status', Object.entries(STATUSES))}
         {filter('priority', 'Any priority', Object.entries(PRIORITIES))}
@@ -104,6 +112,7 @@ export function Issues({ drafts }: { drafts: Draft[] }) {
 
       {admin && (
         <div className="row no-print">
+          <Link className="button" to="/insights"><Icon name="chart" size={18} /> Insights</Link>
           <button className="secondary" onClick={() => { downloadCsv(shown); void logEvent(me, 'exported', `Exported ${shown.length} issues to CSV`) }} disabled={!shown.length}>Export CSV</button>
           <button className="secondary" onClick={() => { void logEvent(me, 'printed', `Printed ${shown.length} issues`); window.print() }} disabled={!shown.length}>Print</button>
         </div>
@@ -115,10 +124,10 @@ export function Issues({ drafts }: { drafts: Draft[] }) {
       <ul className="issues">
         {shown.map((issue) => (
           <li key={issue.id}>
-            <Link to={`/issue/${issue.id}`} className="card issue">
+            <Link to={`/issue/${issue.id}`} className={`card issue accent priority-edge-${issue.priority}`}>
               {issue.thumb
                 ? <img src={issue.thumb} alt="" loading="lazy" />
-                : <div className="no-photo">🛠</div>}
+                : <div className="no-photo"><Icon name="wrench" size={28} /></div>}
               <div>
                 <strong>{issue.title}</strong>
                 <div className="muted">{showBuilding && buildingName(issue) ? `${buildingName(issue)} · ` : ''}{place(issue)}</div>

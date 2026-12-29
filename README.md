@@ -27,17 +27,26 @@ After changing the rules: `firebase deploy --only firestore`
 
 ## Everyday use
 
-**Staff:** sign in → **Report** → photo, description, location, room number or name, category, urgency.
-If there is no signal the report is saved on the phone and sent later (keep the app open
-or reopen it once you're back online).
+**Reporting:** Report → photos, description, building, location, room, category, urgency and
+**who it's assigned to** (required; an admin can set a default under Account). With no signal
+the report is saved on the phone and sent when the app is open and back online.
 
-**Admins:**
-- **Issues:** counts for to-do, urgent, unassigned and overdue; search and filter.
-- Open an issue to set status, assign it, set priority and due date, and add notes or
-  "after" photos. Every change is recorded in its history.
-- **Export CSV** / **Print** the filtered list.
-- **Staff:** add, edit, deactivate, remove and restore admin and staff logins.
-- **Account:** building names, locations and categories.
+**Working an issue** (assignee or admin), in its **Work order** card:
+- **Start work** / **Mark fixed**, or pick a status: New, In progress, Parts ordered, Waiting on
+  repairman, Waiting on approval, Scheduled, On hold, Fixed, Won't fix, Duplicate.
+- Reassign, set priority, due date, vendor, parts and cost; add a note and photos.
+- **Edit report** or **Delete**. Deleted issues are hidden, not erased; admins restore them from
+  the **Deleted** view.
+
+**Reporter:** can edit or delete their report while it's still New, and reopen it if the fix
+didn't hold.
+
+**Admins:** Issues (counts, filters, CSV, print), **Insights** (open work by status and person,
+average days to fix, cost), Staff, Audit, and Account (buildings, locations, categories).
+
+**Alerts:** people see a count of their tasks, and a notice when one arrives while the app is
+open (Account → Turn on alerts). There are no alerts while the app is closed; that needs a
+paid server.
 
 **Install on a phone:** open the site, then "Add to Home Screen" (iPhone: Share menu in
 Safari; Android: Chrome menu → Install app).
@@ -69,4 +78,4 @@ npm run test:rules   # security-rule tests (stop the emulators first)
 ## Not included yet
 
 - Email or push notifications for new or urgent issues
-- Deleting issues (close them as **Won't fix** instead, so the history stays complete)
+- Permanently erasing issues (deleting hides them, so the audit history stays complete)
