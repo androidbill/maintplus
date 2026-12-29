@@ -7,6 +7,7 @@ import { MIN_PASSWORD } from '../lib/accounts'
 import { auditedChange } from '../lib/audit'
 import { useBuildings, type Building } from '../lib/buildings'
 import { useConfig } from '../lib/data'
+import { changePassword } from '../lib/password'
 import { errorMessage } from '../lib/util'
 
 export function PasswordForm() {
@@ -22,10 +23,11 @@ export function PasswordForm() {
     setMessage({ text: '', error: false })
     try {
       const user = auth.currentUser!
-      await reauthenticateWithCredential(user, EmailAuthProvider.credential(user.email!, current))
-      await updatePassword(user, next)
-      // Not awaited: the password is already changed.
-      void auditedChange(doc(db, 'users', user.uid), { mustChangePassword: false }, me, 'password_changed', 'Changed own password')
+      await changePassword(current, next, {
+        verify: (password) => reauthenticateWithCredential(user, EmailAuthProvider.credential(user.email!, password)),
+        update: (password) => updatePassword(user, password),
+      })
+      await auditedChange(doc(db, 'users', user.uid), { mustChangePassword: false }, me, 'password_changed', 'Changed own password')
       setCurrent('')
       setNext('')
       setMessage({ text: 'Password changed.', error: false })

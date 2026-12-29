@@ -18,6 +18,7 @@ export const errorMessage = (error: unknown) => {
   if (['auth/invalid-credential', 'auth/wrong-password', 'auth/user-not-found', 'auth/invalid-email'].includes(code)) {
     return 'Wrong username or password.'
   }
+  if (code === 'auth/internal-error') return "The sign-in service didn't respond. Wait a minute and try again."
   if (code === 'auth/user-disabled') return 'This account is not active.'
   if (code === 'auth/too-many-requests') return 'Too many attempts. Wait a few minutes and try again.'
   if (code === 'auth/network-request-failed') return 'No connection. Try again when you are online.'
