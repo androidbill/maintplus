@@ -1,6 +1,8 @@
 import { Link, useLocation, useSearchParams } from 'react-router-dom'
 import { PriorityBadge, StatusBadge } from '../components/ui'
 import { useSession } from '../lib/auth'
+import { logEvent } from '../lib/audit'
+import { ALL, useBuildings } from '../lib/buildings'
 import { useConfig, useIssues } from '../lib/data'
 import { discard, flush, type Draft } from '../lib/outbox'
 import { downloadCsv, formatDate, isOverdue, place } from '../lib/util'
@@ -23,7 +25,12 @@ export function Issues({ drafts }: { drafts: Draft[] }) {
   const me = useSession().profile!
   const admin = me.role === 'admin'
   const config = useConfig()
-  const { issues, loading, error } = useIssues()
+  const { issues: everything, loading, error } = useIssues()
+  const { buildings, selected } = useBuildings()
+  const oneBuilding = buildings.some((b) => b.id === selected)
+  const issues = oneBuilding ? everything.filter((i) => !i.buildingId || i.buildingId === selected) : everything
+  const buildingName = (i: Issue) => buildings.find((b) => b.id === i.buildingId)?.name ?? i.buildingName
+  const showBuilding = !oneBuilding || selected === ALL
   const saved = (useLocation().state as { saved?: boolean } | null)?.saved
   // Filters live in the URL so Back returns to the same list.
   const [params, setParams] = useSearchParams()
@@ -38,14 +45,14 @@ export function Issues({ drafts }: { drafts: Draft[] }) {
   const view = views[get('view')] ? get('view') : 'active'
   const search = get('q').toLowerCase()
   const shown = issues
-    .filter((i) => views[view].test(i, me.uid))
+    .filter((i) => views[view].test(i, me.personId))
     .filter((i) => !get('status') || i.status === get('status'))
     .filter((i) => !get('priority') || i.priority === get('priority'))
     .filter((i) => !get('location') || i.location === get('location'))
     .filter((i) => !get('category') || i.category === get('category'))
     .filter((i) =>
       !search ||
-      [i.title, i.description, i.room, i.locationDetail, i.location, i.category, i.reportedByName, i.assignedToName]
+      [i.title, i.description, buildingName(i), i.room, i.locationDetail, i.location, i.category, i.reportedByName, i.assignedToName]
         .join(' ').toLowerCase().includes(search),
     )
   if (view !== 'closed' && view !== 'all') shown.sort((a, b) => rank[a.priority] - rank[b.priority])
@@ -78,7 +85,7 @@ export function Issues({ drafts }: { drafts: Draft[] }) {
       <div className="tiles">
         {tiles.map((key) => (
           <button key={key} className={`tile ${view === key ? 'selected' : ''}`} onClick={() => set('view', key)}>
-            <b>{issues.filter((i) => views[key].test(i, me.uid)).length}</b>
+            <b>{issues.filter((i) => views[key].test(i, me.personId)).length}</b>
             <span>{views[key].label}</span>
           </button>
         ))}
@@ -97,8 +104,8 @@ export function Issues({ drafts }: { drafts: Draft[] }) {
 
       {admin && (
         <div className="row no-print">
-          <button className="secondary" onClick={() => downloadCsv(shown)} disabled={!shown.length}>Export CSV</button>
-          <button className="secondary" onClick={() => window.print()} disabled={!shown.length}>Print</button>
+          <button className="secondary" onClick={() => { downloadCsv(shown); void logEvent(me, 'exported', `Exported ${shown.length} issues to CSV`) }} disabled={!shown.length}>Export CSV</button>
+          <button className="secondary" onClick={() => { void logEvent(me, 'printed', `Printed ${shown.length} issues`); window.print() }} disabled={!shown.length}>Print</button>
         </div>
       )}
 
@@ -114,7 +121,7 @@ export function Issues({ drafts }: { drafts: Draft[] }) {
                 : <div className="no-photo">🛠</div>}
               <div>
                 <strong>{issue.title}</strong>
-                <div className="muted">{place(issue)}</div>
+                <div className="muted">{showBuilding && buildingName(issue) ? `${buildingName(issue)} · ` : ''}{place(issue)}</div>
                 <div className="badges">
                   <StatusBadge status={issue.status} />
                   <PriorityBadge priority={issue.priority} />

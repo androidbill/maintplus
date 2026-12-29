@@ -60,21 +60,25 @@ export const toDataUrl = (blob: Blob) =>
 export const thumbnail = async (photo: Blob) => toDataUrl(await toJpeg(photo, 160, 0.6))
 
 export function downloadCsv(issues: Issue[]) {
-  const header = ['Reported', 'Title', 'Description', 'Category', 'Location', 'Room', 'Where exactly', 'Priority', 'Status', 'Reported by', 'Assigned to', 'Due', 'Completed', 'Photos']
+  const header = ['Reported', 'Title', 'Description', 'Category', 'Building', 'Location', 'Room', 'Where exactly', 'Priority', 'Status', 'Reported by', 'Assigned to', 'Due', 'Completed', 'Photos']
   const rows = issues.map((i) => [
-    formatDate(i.createdAt), i.title, i.description, i.category, i.location, i.room ?? '', i.locationDetail,
+    formatDate(i.createdAt), i.title, i.description, i.category, i.buildingName ?? '', i.location, i.room ?? '', i.locationDetail,
     PRIORITIES[i.priority], STATUSES[i.status], i.reportedByName, i.assignedToName ?? '',
     i.dueDate ?? '', formatDate(i.completedAt), String(i.photoCount),
   ])
+  saveCsv([header, ...rows], 'maintenance')
+}
+
+export function saveCsv(rows: string[][], name: string) {
   const cell = (value: string) => {
     // Stop spreadsheet apps treating typed text as a formula.
     const safe = /^[=+\-@\t\r]/.test(value) ? `'${value}` : value
     return `"${safe.replace(/"/g, '""')}"`
   }
-  const csv = [header, ...rows].map((row) => row.map(cell).join(',')).join('\r\n')
+  const csv = rows.map((row) => row.map(cell).join(',')).join('\r\n')
   const link = document.createElement('a')
-  link.href = URL.createObjectURL(new Blob(['﻿' + csv], { type: 'text/csv' }))
-  link.download = `maintenance-${today()}.csv`
+  link.href = URL.createObjectURL(new Blob(['\uFEFF' + csv], { type: 'text/csv' }))
+  link.download = `${name}-${today()}.csv`
   link.click()
   URL.revokeObjectURL(link.href)
 }

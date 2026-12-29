@@ -20,6 +20,8 @@ export interface Photo { id: string; data: string; entry: string }
 export interface Issue {
   id: string
   title: string
+  buildingId: string
+  buildingName: string
   description: string
   category: string
   location: string
@@ -54,7 +56,16 @@ export interface Profile {
   username: string
   role: 'admin' | 'staff'
   active: boolean
+  removed: boolean
+  /** An older sign-in that a new password or username has superseded. */
+  replaced: boolean
+  personId: string
   mustChangePassword: boolean
 }
 
-export interface AppConfig { buildingName: string; locations: string[]; categories: string[] }
+export interface AppConfig { locations: string[]; categories: string[] }
+
+declare global {
+  /** Set at build time; see vite.config.ts. */
+  const __APP_VERSION__: string
+}

@@ -2,6 +2,7 @@ import { useState, type FormEvent } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { PhotoPicker } from '../components/ui'
 import { useSession } from '../lib/auth'
+import { ALL, useBuildings } from '../lib/buildings'
 import { useConfig } from '../lib/data'
 import { newIssueId, queueReport } from '../lib/outbox'
 import { errorMessage } from '../lib/util'
@@ -11,6 +12,10 @@ export function Report() {
   const me = useSession().profile!
   const config = useConfig()
   const navigate = useNavigate()
+  const { buildings, selected } = useBuildings()
+  const open = buildings.filter((b) => b.active)
+  const [chosen, setChosen] = useState(selected === ALL ? '' : selected)
+  const buildingId = open.some((b) => b.id === chosen) ? chosen : open.length === 1 ? open[0].id : ''
   const [photos, setPhotos] = useState<Blob[]>([])
   const [description, setDescription] = useState('')
   const [location, setLocation] = useState('')
@@ -25,6 +30,7 @@ export function Report() {
     event.preventDefault()
     const text = description.trim()
     if (!text) return setError('Describe the problem.')
+    if (!buildingId) return setError('Choose a building.')
     setBusy(true)
     try {
       const firstLine = text.split('\n')[0]
@@ -32,6 +38,9 @@ export function Report() {
         id: newIssueId(),
         uid: me.uid,
         byName: me.name,
+        personId: me.personId,
+        buildingId,
+        buildingName: open.find((b) => b.id === buildingId)!.name,
         title: firstLine.length > 80 ? `${firstLine.slice(0, 79)}…` : firstLine,
         description: text,
         category,
@@ -52,6 +61,14 @@ export function Report() {
   return (
     <form className="card" onSubmit={submit}>
       <h2>Report a problem</h2>
+      {!open.length && <p className="error">No buildings yet. An admin needs to add one under Account.</p>}
+      <label>
+        Building
+        <select required value={buildingId} onChange={(e) => setChosen(e.target.value)}>
+          <option value="" disabled>Choose…</option>
+          {open.map((b) => <option key={b.id} value={b.id}>{b.name}</option>)}
+        </select>
+      </label>
       <PhotoPicker photos={photos} onChange={setPhotos} />
       <label>
         What's wrong?

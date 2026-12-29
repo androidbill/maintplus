@@ -11,7 +11,7 @@ export function useStaff(enabled: boolean) {
     return onSnapshot(collection(db, 'users'), (snap) =>
       setStaff(
         snap.docs
-          .map((d) => ({ uid: d.id, ...d.data() }) as Profile)
+          .map((d) => ({ uid: d.id, personId: d.id, removed: false, replaced: false, ...d.data() }) as Profile)
           .sort((a, b) => a.name.localeCompare(b.name)),
       ),
     )

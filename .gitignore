@@ -5,3 +5,4 @@ dist/
 setup-code.txt
 .claude/
 *serviceAccount*.json
+dist-emu/

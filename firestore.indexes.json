@@ -10,6 +10,16 @@
       "collectionGroup": "issues",
       "fieldPath": "thumb",
       "indexes": []
+    },
+    {
+      "collectionGroup": "audit",
+      "fieldPath": "before",
+      "indexes": []
+    },
+    {
+      "collectionGroup": "audit",
+      "fieldPath": "after",
+      "indexes": []
     }
   ]
 }

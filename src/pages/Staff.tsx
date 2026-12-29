@@ -1,61 +1,149 @@
 import { useState, type FormEvent } from 'react'
-import { useSession } from '../lib/auth'
 import { sendPasswordResetEmail } from 'firebase/auth'
-import { doc, updateDoc } from 'firebase/firestore'
-import { createStaff } from '../lib/accounts'
-import { auth, db } from '../lib/firebase'
+import { changeAccount, createStaff, MIN_PASSWORD, replaceLogin } from '../lib/accounts'
+import { logEvent } from '../lib/audit'
+import { useSession } from '../lib/auth'
+import { auth } from '../lib/firebase'
 import { useStaff } from '../lib/staff'
 import { errorMessage } from '../lib/util'
 import type { Profile } from '../types'
 
 const empty = { name: '', username: '', password: '', role: 'staff' }
 
-function Person({ person, self }: { person: Profile; self: boolean }) {
-  const [message, setMessage] = useState('')
+function Person({ person, staff }: { person: Profile; staff: Profile[] }) {
+  const me = useSession().profile!
+  const self = person.uid === me.uid
+  const byEmail = person.username.includes('@')
+  const [editing, setEditing] = useState(false)
+  const [form, setForm] = useState({ name: '', role: 'staff', username: '', password: '' })
+  const [message, setMessage] = useState({ text: '', error: false })
+  const [busy, setBusy] = useState(false)
 
-  async function run(action: Promise<unknown>, done = '') {
-    setMessage('Saving…')
+  async function run(action: () => Promise<unknown>, done = '') {
+    setBusy(true)
+    setMessage({ text: 'Saving…', error: false })
     try {
-      await action
-      setMessage(done)
+      await action()
+      setMessage({ text: done, error: false })
+      setEditing(false)
     } catch (e) {
-      setMessage(errorMessage(e))
+      setMessage({ text: errorMessage(e), error: true })
+    } finally {
+      setBusy(false)
     }
   }
-  const update = (changes: Partial<Profile>) => run(updateDoc(doc(db, 'users', person.uid), changes))
+
+  const toggle = () => {
+    setForm({ name: person.name, role: person.role, username: person.username, password: '' })
+    setMessage({ text: '', error: false })
+    setEditing(!editing)
+  }
+
+  function save(event: FormEvent) {
+    event.preventDefault()
+    const name = form.name.trim()
+    const newLogin = !self && !byEmail && (form.password !== '' || form.username.trim().toLowerCase() !== person.username)
+    if (newLogin && form.password.length < MIN_PASSWORD) {
+      return setMessage({ text: `A new username or password needs a password of ${MIN_PASSWORD}+ characters.`, error: true })
+    }
+    void run(async () => {
+      const edits = [
+        name !== person.name && `name "${person.name}" → "${name}"`,
+        form.role !== person.role && `role ${person.role} → ${form.role}`,
+      ].filter(Boolean)
+      if (edits.length) {
+        await changeAccount(person, { name, role: form.role }, me, 'account_edited', `Edited ${person.username}: ${edits.join(', ')}`)
+      }
+      if (newLogin) {
+        await replaceLogin({ ...person, name, role: form.role as Profile['role'] }, form.username, form.password, me, staff)
+      }
+    }, newLogin ? 'Saved. They choose their own password at next sign-in.' : 'Saved.')
+  }
+
+  const setStatus = (changes: { active: boolean; removed: boolean }, action: string, verb: string) =>
+    run(() => changeAccount(person, changes, me, action, `${verb} ${person.name} (${person.username})`))
 
   return (
     <li className={`card ${person.active ? '' : 'inactive'}`}>
-      <div className="row between">
-        <div>
-          <strong>{person.name}</strong>
-          <div className="muted">
-            {person.username} · {person.role === 'admin' ? 'Admin' : 'Staff'}
-            {!person.active && ' · Deactivated'}
-          </div>
-        </div>
+      <strong>{person.name}</strong>
+      <div className="muted">
+        {person.username} · {person.role === 'admin' ? 'Admin' : 'Staff'}
+        {person.removed ? ' · Removed' : !person.active && ' · Deactivated'}
       </div>
       <div className="row">
-        {person.username.includes('@') && (
-          <button className="secondary" onClick={() => run(sendPasswordResetEmail(auth, person.username), 'Reset link emailed.')}>
-            Email reset link
+        {person.removed ? (
+          <button
+            className="secondary"
+            disabled={busy || staff.some((p) => p.uid !== person.uid && !p.removed && !p.replaced && p.username === person.username)}
+            onClick={() => setStatus({ active: true, removed: false }, 'account_restored', 'Restored')}
+          >
+            Restore
           </button>
-        )}
-        {!self && (
+        ) : (
           <>
-            <button className="secondary" onClick={() => update({ role: person.role === 'admin' ? 'staff' : 'admin' })}>
-              Make {person.role === 'admin' ? 'staff' : 'admin'}
-            </button>
-            <button
-              className="secondary"
-              onClick={() => (!person.active || confirm(`Deactivate ${person.name}? They will be signed out.`)) && update({ active: !person.active })}
-            >
-              {person.active ? 'Deactivate' : 'Reactivate'}
-            </button>
+            <button className="secondary" onClick={toggle}>{editing ? 'Cancel' : 'Edit'}</button>
+            {byEmail && (
+              <button
+                className="secondary"
+                disabled={busy}
+                onClick={() => run(async () => {
+                  await sendPasswordResetEmail(auth, person.username)
+                  await logEvent(me, 'reset_email', `Emailed a password reset link to ${person.username}`)
+                }, 'Reset link emailed.')}
+              >
+                Email reset link
+              </button>
+            )}
+            {!self && (
+              <>
+                <button
+                  className="secondary"
+                  disabled={busy}
+                  onClick={() =>
+                    (!person.active || confirm(`Deactivate ${person.name}? They will be signed out.`)) &&
+                    setStatus({ active: !person.active, removed: false }, person.active ? 'account_deactivated' : 'account_reactivated', person.active ? 'Deactivated' : 'Reactivated')
+                  }
+                >
+                  {person.active ? 'Deactivate' : 'Reactivate'}
+                </button>
+                <button
+                  className="secondary"
+                  disabled={busy}
+                  onClick={() =>
+                    confirm(`Remove ${person.name}? They lose all access. Their past reports and history are kept.`) &&
+                    setStatus({ active: false, removed: true }, 'account_removed', 'Removed')
+                  }
+                >
+                  Remove
+                </button>
+              </>
+            )}
           </>
         )}
       </div>
-      {message && <p className="muted">{message}</p>}
+      {editing && (
+        <form onSubmit={save} autoComplete="off">
+          <label>Full name<input required maxLength={80} value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} /></label>
+          {!self && (
+            <label>
+              Role
+              <select value={form.role} onChange={(e) => setForm({ ...form, role: e.target.value })}>
+                <option value="staff">Staff</option>
+                <option value="admin">Admin</option>
+              </select>
+            </label>
+          )}
+          {!self && !byEmail && (
+            <>
+              <label>Username<input required autoCapitalize="none" value={form.username} onChange={(e) => setForm({ ...form, username: e.target.value })} /></label>
+              <label>New password (leave blank to keep)<input autoComplete="new-password" value={form.password} onChange={(e) => setForm({ ...form, password: e.target.value })} /></label>
+            </>
+          )}
+          {self && <p className="muted">Change your own password under Account.</p>}
+          <button disabled={busy}>Save changes</button>
+        </form>
+      )}
+      {message.text && <p className={message.error ? 'error' : 'muted'}>{message.text}</p>}
     </li>
   )
 }
@@ -66,6 +154,8 @@ export function Staff() {
   const [form, setForm] = useState(empty)
   const [message, setMessage] = useState({ text: '', error: false })
   const [busy, setBusy] = useState(false)
+  const [showRemoved, setShowRemoved] = useState(false)
+  const current = staff.filter((p) => !p.replaced && (showRemoved || !p.removed))
 
   const field = (key: keyof typeof empty) => ({
     value: form[key],
@@ -78,7 +168,7 @@ export function Staff() {
     setBusy(true)
     setMessage({ text: '', error: false })
     try {
-      await createStaff(form)
+      await createStaff(form, me, staff)
       setMessage({ text: `Created ${form.username}. Give them the temporary password; they'll choose their own at first sign-in.`, error: false })
       setForm(empty)
     } catch (e) {
@@ -93,9 +183,8 @@ export function Staff() {
       <form className="card" onSubmit={create} autoComplete="off">
         <h2>Add a login</h2>
         <label>Full name<input {...field('name')} maxLength={80} /></label>
-        <label>Email or username<input {...field('username')} autoCapitalize="none" placeholder="e.g. jsmith@example.com or jsmith" /></label>
-        <p className="muted">Use an email if you can: a forgotten password can then be reset by email. A username can't be reset.</p>
-        <label>Temporary password<input {...field('password')} minLength={8} autoComplete="off" /></label>
+        <label>Email or username<input {...field('username')} autoCapitalize="none" placeholder="e.g. jsmith" /></label>
+        <label>Temporary password<input {...field('password')} minLength={MIN_PASSWORD} autoComplete="off" /></label>
         <label>
           Role
           <select {...field('role')}>
@@ -106,8 +195,11 @@ export function Staff() {
         {message.text && <p className={message.error ? 'error' : 'notice'}>{message.text}</p>}
         <button disabled={busy}>{busy ? 'Creating…' : 'Create login'}</button>
       </form>
+      {staff.some((p) => p.removed && !p.replaced) && (
+        <button className="link" onClick={() => setShowRemoved(!showRemoved)}>{showRemoved ? 'Hide' : 'Show'} removed accounts</button>
+      )}
       <ul className="plain">
-        {staff.map((p) => <Person key={p.uid} person={p} self={p.uid === me.uid} />)}
+        {current.map((p) => <Person key={p.uid} person={p} staff={staff} />)}
       </ul>
     </>
   )

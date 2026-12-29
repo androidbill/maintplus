@@ -2,6 +2,7 @@ import { useState, type FormEvent } from 'react'
 import { useNavigate, useParams } from 'react-router-dom'
 import { PhotoPicker, PriorityBadge, StatusBadge } from '../components/ui'
 import { useSession } from '../lib/auth'
+import { useBuildings } from '../lib/buildings'
 import { addComment, changeIssue, statusSummary, useConfig, useIssue, type IssueChanges } from '../lib/data'
 import { useStaff } from '../lib/staff'
 import { errorMessage, formatDate, isOverdue, place } from '../lib/util'
@@ -33,10 +34,11 @@ function Manage({ issue }: { issue: Issue }) {
   const config = useConfig()
   const staff = useStaff(admin)
   const [error, setError] = useState('')
+  const people = staff.filter((s) => !s.replaced)
 
   const save = (changes: IssueChanges, summary: string) => {
     setError('')
-    // Not awaited: Firestore applies it locally at once and syncs when online.
+    if (!navigator.onLine) return setError('Changing an issue needs a connection.')
     changeIssue(issue, me, changes, summary).catch((e) => setError(errorMessage(e)))
   }
   const statuses = (Object.keys(STATUSES) as Status[]).filter((s) => admin || s !== 'wont_fix')
@@ -59,15 +61,15 @@ function Manage({ issue }: { issue: Issue }) {
             <select
               value={issue.assignedTo ?? ''}
               onChange={(e) => {
-                const person = staff.find((s) => s.uid === e.target.value)
+                const person = people.find((s) => s.personId === e.target.value)
                 save(
-                  { assignedTo: person?.uid ?? null, assignedToName: person?.name ?? null },
+                  { assignedTo: person?.personId ?? null, assignedToName: person?.name ?? null },
                   person ? `Assigned to ${person.name}` : 'Removed assignment',
                 )
               }}
             >
               <option value="">Nobody</option>
-              {staff.filter((s) => s.active || s.uid === issue.assignedTo).map((s) => <option key={s.uid} value={s.uid}>{s.name}</option>)}
+              {people.filter((s) => s.active || s.personId === issue.assignedTo).map((s) => <option key={s.uid} value={s.personId}>{s.name}</option>)}
             </select>
           </label>
           <label>
@@ -99,7 +101,7 @@ function Manage({ issue }: { issue: Issue }) {
   )
 }
 
-function CommentForm({ issueId }: { issueId: string }) {
+function CommentForm({ issue }: { issue: Issue }) {
   const me = useSession().profile!
   const [text, setText] = useState('')
   const [photos, setPhotos] = useState<Blob[]>([])
@@ -113,7 +115,7 @@ function CommentForm({ issueId }: { issueId: string }) {
     setError('')
     try {
       // Not awaited when offline: Firestore queues it and sends it later.
-      const sending = addComment(issueId, me, text.trim(), photos)
+      const sending = addComment(issue, me, text.trim(), photos)
       sending.catch((e) => setError(errorMessage(e)))
       if (navigator.onLine) await sending
       setText('')
@@ -143,10 +145,11 @@ export function IssueDetail() {
   const navigate = useNavigate()
   const me = useSession().profile!
   const { issue, activity, photos } = useIssue(id)
+  const { buildings } = useBuildings()
 
   if (issue === undefined) return <p className="muted">Loading…</p>
   if (issue === null) return <p className="muted">Issue not found.</p>
-  const canManage = me.role === 'admin' || issue.assignedTo === me.uid
+  const canManage = me.role === 'admin' || issue.assignedTo === me.personId
 
   return (
     <>
@@ -161,6 +164,7 @@ export function IssueDetail() {
         <p className="pre">{issue.description}</p>
         <Gallery photos={photos.filter((p) => p.entry === 'report')} />
         <dl>
+          <dt>Building</dt><dd>{buildings.find((b) => b.id === issue.buildingId)?.name ?? issue.buildingName}</dd>
           <dt>Location</dt><dd>{place(issue)}</dd>
           <dt>Category</dt><dd>{issue.category}</dd>
           <dt>Reported</dt><dd>{issue.reportedByName}, {formatDate(issue.createdAt)}</dd>
@@ -182,7 +186,7 @@ export function IssueDetail() {
           ))}
         </ul>
       </section>
-      <CommentForm issueId={issue.id} />
+      <CommentForm issue={issue} />
     </>
   )
 }

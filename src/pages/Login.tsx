@@ -1,7 +1,8 @@
 import { useState, type FormEvent } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import { sendPasswordResetEmail } from 'firebase/auth'
-import { setupFirstAdmin } from '../lib/accounts'
+import { MIN_PASSWORD, setupFirstAdmin } from '../lib/accounts'
+import { useBuildings } from '../lib/buildings'
 import { auth, configured } from '../lib/firebase'
 import { login, useSession } from '../lib/auth'
 import { errorMessage } from '../lib/util'
@@ -9,7 +10,10 @@ import { errorMessage } from '../lib/util'
 export function Login({ setup = false }: { setup?: boolean }) {
   const { notice } = useSession()
   const navigate = useNavigate()
-  const [form, setForm] = useState({ username: '', password: '', name: '', code: '' })
+  const { buildings, selected, select } = useBuildings()
+  const open = buildings.filter((b) => b.active)
+  const building = open.some((b) => b.id === selected) ? selected : ''
+  const [form, setForm] = useState({ username: setup ? 'admin' : '', password: '', name: '', code: '' })
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
 
@@ -26,6 +30,7 @@ export function Login({ setup = false }: { setup?: boolean }) {
     try {
       if (setup) await setupFirstAdmin(form)
       await login(form.username, form.password)
+      if (!building && open.length === 1) select(open[0].id)
       navigate('/')
     } catch (e) {
       setError(errorMessage(e))
@@ -53,6 +58,15 @@ export function Login({ setup = false }: { setup?: boolean }) {
       <p className="muted">{setup ? 'Create the first admin account' : 'Building maintenance log'}</p>
       {!configured && <p className="error">Firebase is not configured for this build.</p>}
       <form className="card" onSubmit={submit}>
+        {!setup && open.length > 0 && (
+          <label>
+            Building
+            <select required={open.length > 1} value={building || (open.length === 1 ? open[0].id : '')} onChange={(e) => select(e.target.value)}>
+              <option value="" disabled>Choose your building…</option>
+              {open.map((b) => <option key={b.id} value={b.id}>{b.name}</option>)}
+            </select>
+          </label>
+        )}
         {setup && (
           <>
             <label>Setup code<input {...field('code')} autoComplete="off" /></label>
@@ -62,7 +76,7 @@ export function Login({ setup = false }: { setup?: boolean }) {
         <label>{setup ? 'Email or username' : 'Username or email'}<input {...field('username')} autoComplete="username" autoCapitalize="none" /></label>
         <label>
           Password
-          <input type="password" {...field('password')} minLength={setup ? 8 : undefined} autoComplete={setup ? 'new-password' : 'current-password'} />
+          <input type="password" {...field('password')} minLength={setup ? MIN_PASSWORD : undefined} autoComplete={setup ? 'new-password' : 'current-password'} />
         </label>
         {(error || notice) && <p className="error">{error || notice}</p>}
         <button disabled={busy}>{busy ? 'Please wait…' : setup ? 'Create admin account' : 'Sign in'}</button>

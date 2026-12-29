@@ -10,12 +10,12 @@ import {
   writeBatch,
   type WriteBatch,
 } from 'firebase/firestore'
+import { auditedChange, record } from './audit'
 import { db } from './firebase'
 import { toDataUrl } from './util'
 import { isClosed, STATUSES, type Activity, type AppConfig, type Issue, type Photo, type Profile, type Status } from '../types'
 
 export const DEFAULT_CONFIG: AppConfig = {
-  buildingName: 'My Building',
   locations: ['Lobby', 'Hallway', 'Stairwell', 'Elevator', 'Restroom', 'Office', 'Kitchen / Break room', 'Parking', 'Exterior', 'Roof', 'Basement', 'Other'],
   categories: ['Flooring', 'Plumbing / Bathroom', 'Electrical', 'Lighting', 'Doors / Locks', 'Walls / Ceiling', 'Windows', 'Heating / Cooling', 'Cleaning', 'Safety hazard', 'Pest', 'Other'],
 }
@@ -96,30 +96,31 @@ export type IssueChanges = Partial<
   Pick<Issue, 'status' | 'priority' | 'category' | 'location' | 'assignedTo' | 'assignedToName' | 'dueDate'>
 >
 
-/** Updates an issue and records what changed in its history. */
-export async function changeIssue(issue: Issue, me: Profile, changes: IssueChanges, summary: string) {
-  const batch = writeBatch(db)
+/** Updates an issue and records what changed, in its history and in the audit log. */
+export function changeIssue(issue: Issue, me: Profile, changes: IssueChanges, summary: string) {
   const update: Record<string, unknown> = { ...changes, updatedAt: serverTimestamp() }
   if (changes.status) {
     update.completedAt = isClosed(changes.status) ? serverTimestamp() : null
   }
-  batch.update(doc(db, 'issues', issue.id), update)
-  batch.set(doc(collection(db, 'issues', issue.id, 'activity')), {
-    type: 'change',
-    text: summary,
-    by: me.uid,
-    byName: me.name,
-    at: serverTimestamp(),
-  })
-  await batch.commit()
+  return auditedChange(doc(db, 'issues', issue.id), update, me, 'issue_changed', `${issue.title}: ${summary}`, (tx, auditId) =>
+    tx.set(doc(collection(db, 'issues', issue.id, 'activity')), {
+      type: 'change',
+      text: summary,
+      by: me.uid,
+      byName: me.name,
+      at: serverTimestamp(),
+      auditId,
+    }),
+  )
 }
 
 export const statusSummary = (from: Status, to: Status) => `Status: ${STATUSES[from]} → ${STATUSES[to]}`
 
-export async function addComment(issueId: string, me: Profile, text: string, blobs: Blob[]) {
-  const entry = doc(collection(db, 'issues', issueId, 'activity'))
+export async function addComment(issue: Issue, me: Profile, text: string, blobs: Blob[]) {
+  const entry = doc(collection(db, 'issues', issue.id, 'activity'))
   const batch = writeBatch(db)
-  await addPhotos(batch, issueId, me.uid, entry.id, blobs)
-  batch.set(entry, { type: 'comment', text, by: me.uid, byName: me.name, at: serverTimestamp() })
+  await addPhotos(batch, issue.id, me.uid, entry.id, blobs)
+  record(batch, entry, null, { type: 'comment', text, by: me.uid, byName: me.name, at: serverTimestamp() }, me,
+    'comment_added', `${issue.title}: added an update${blobs.length ? ` with ${blobs.length} photo(s)` : ''}`)
   await batch.commit()
 }

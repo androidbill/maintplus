@@ -3,7 +3,7 @@
 [hidden] { display: none !important; }
 body { margin: 0; font: 16px/1.45 system-ui, sans-serif; background: var(--bg); color: var(--text); }
 header { position: sticky; top: 0; z-index: 2; display: flex; gap: 8px; align-items: center; padding: 10px 16px; padding-top: max(10px, env(safe-area-inset-top)); background: var(--brand); color: #fff; }
-header span { margin-left: auto; opacity: .85; font-size: 14px; }
+header select { margin: 0 0 0 auto; width: auto; max-width: 55%; padding: 4px 8px; font-size: 14px; color: var(--text); }
 main { max-width: 760px; margin: 0 auto; padding: 14px 14px 96px; }
 h1, h2, h3 { margin: 0 0 10px; line-height: 1.2; }
 .card { display: block; background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 14px; margin-bottom: 12px; }
@@ -75,3 +75,17 @@ dd { margin: 0; }
   body { background: #fff; }
   .issue { break-inside: avoid; }
 }
+.audit details { margin-top: 6px; }
+.audit table { width: 100%; border-collapse: collapse; font-size: 13px; }
+.audit td, .audit th { border-top: 1px solid var(--line); padding: 4px; text-align: left; vertical-align: top; overflow-wrap: anywhere; }
+.menu { position: relative; color: var(--text); }
+header strong + .menu { margin-left: auto; }
+.menu-holder { position: fixed; top: max(8px, env(safe-area-inset-top)); right: 10px; z-index: 5; }
+.hamburger { min-width: 44px; padding: 0; font-size: 22px; background: transparent; border: 0; color: #fff; }
+.menu-holder .hamburger { background: var(--brand); }
+.scrim { position: fixed; inset: 0; }
+.dropdown { position: absolute; right: 0; top: 48px; min-width: 180px; display: flex; flex-direction: column; background: #fff; border: 1px solid var(--line); border-radius: 10px; box-shadow: 0 8px 24px rgb(0 0 0 / .18); overflow: hidden; }
+.dropdown button { justify-content: flex-start; background: #fff; color: var(--text); border: 0; border-radius: 0; }
+.toast { position: absolute; right: 0; top: 48px; white-space: nowrap; background: var(--text); color: #fff; padding: 6px 12px; border-radius: 8px; }
+.modal { position: fixed; inset: 0; z-index: 20; display: grid; place-items: center; background: rgb(0 0 0 / .5); padding: 20px; }
+.modal .card { width: min(320px, 100%); text-align: center; }

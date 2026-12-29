@@ -4,6 +4,7 @@ import { useEffect, useState } from 'react'
 import { collection, doc, getDocFromServer, serverTimestamp, writeBatch } from 'firebase/firestore'
 import { createStore, del, entries, set } from 'idb-keyval'
 import { auth, db } from './firebase'
+import { record } from './audit'
 import { addPhotos } from './data'
 import { thumbnail } from './util'
 import type { Priority } from '../types'
@@ -12,6 +13,9 @@ export interface Draft {
   id: string
   uid: string
   byName: string
+  personId: string
+  buildingId: string
+  buildingName: string
   title: string
   description: string
   category: string
@@ -55,9 +59,11 @@ async function send(draft: Draft) {
   if ((await getDocFromServer(target)).exists()) return
   const batch = writeBatch(db)
   await addPhotos(batch, draft.id, draft.uid, 'report', draft.photos)
-  batch.set(target, {
+  const issue = {
     title: draft.title,
     description: draft.description,
+    buildingId: draft.buildingId,
+    buildingName: draft.buildingName,
     category: draft.category,
     location: draft.location,
     room: draft.room,
@@ -66,7 +72,7 @@ async function send(draft: Draft) {
     status: 'open',
     thumb: draft.photos[0] ? await thumbnail(draft.photos[0]) : '',
     photoCount: draft.photos.length,
-    reportedBy: draft.uid,
+    reportedBy: draft.personId,
     reportedByName: draft.byName,
     assignedTo: null,
     assignedToName: null,
@@ -74,13 +80,16 @@ async function send(draft: Draft) {
     createdAt: serverTimestamp(),
     updatedAt: serverTimestamp(),
     completedAt: null,
-  })
+  }
+  const auditId = record(batch, target, null, issue, { uid: draft.uid, name: draft.byName },
+    'issue_reported', `Reported "${draft.title}" at ${draft.buildingName}`)
   batch.set(doc(collection(db, 'issues', draft.id, 'activity')), {
     type: 'created',
     text: 'Reported the issue',
     by: draft.uid,
     byName: draft.byName,
     at: serverTimestamp(),
+    auditId,
   })
   await batch.commit()
 }
